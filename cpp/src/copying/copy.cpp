@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -128,6 +132,21 @@ std::unique_ptr<column> allocate_like(column_view const& input,
   auto op = [&](auto const& child) { return allocate_like(child, size, mask_alloc, stream, mr); };
   auto begin = thrust::make_transform_iterator(input.child_begin(), op);
   std::vector<std::unique_ptr<column>> children(begin, begin + input.num_children());
+#ifdef MGPU_BUILD1
+  // MergeTest.KeysWithNulls will cause this copy_bitmask fail. for size is not input.size().
+  // according to fun declaration. allocate like Creates an uninitialized new column of the same size and type as the `input`.
+  // we don't need to init mask. so keep uninit.
+  if(mask_alloc == mask_allocation_policy::RETAIN && input.nullable()){
+    // if policy retain and input has null. null mask should copy. if create, it will be UNINITIALIZED. different with input.
+    // AllocateLikeTest*
+    return std::make_unique<column>(input.type(),
+                                  size,
+                                  rmm::device_buffer(size * size_of(input.type()), stream, mr),
+                                  cudf::copy_bitmask(input.null_mask(),input.offset(),input.offset()+input.size()),
+                                  input.null_count(),
+                                  std::move(children));
+  }
+#endif
 
   return std::make_unique<column>(input.type(),
                                   size,

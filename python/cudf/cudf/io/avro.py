@@ -1,6 +1,6 @@
-# Copyright (c) 2019-2022, NVIDIA CORPORATION.
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
 
-import warnings
+# Copyright (c) 2019-2022, NVIDIA CORPORATION.
 
 import cudf
 from cudf import _lib as libcudf
@@ -10,7 +10,6 @@ from cudf.utils import ioutils
 @ioutils.doc_read_avro()
 def read_avro(
     filepath_or_buffer,
-    engine="cudf",
     columns=None,
     skiprows=None,
     num_rows=None,
@@ -35,16 +34,8 @@ def read_avro(
     if compression is not None:
         ValueError("URL content-encoding decompression is not supported")
 
-    if engine == "cudf":
-        warnings.warn(
-            "The `engine` parameter is deprecated and will be removed in a "
-            "future release",
-            FutureWarning,
+    return cudf.DataFrame._from_data(
+        *libcudf.avro.read_avro(
+            filepath_or_buffer, columns, skiprows, num_rows
         )
-        return cudf.DataFrame._from_data(
-            *libcudf.avro.read_avro(
-                filepath_or_buffer, columns, skiprows, num_rows
-            )
-        )
-    else:
-        raise NotImplementedError("read_avro currently only supports cudf")
+    )

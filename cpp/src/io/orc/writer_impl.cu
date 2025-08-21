@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2019-2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2019-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -94,7 +98,6 @@ auto to_nvcomp_compression_type(CompressionKind compression_kind)
   if (compression_kind == ZSTD) return nvcomp::compression_type::ZSTD;
   CUDF_FAIL("Unsupported compression type");
 }
-
 /**
  * @brief Translates cuDF compression to ORC compression
  */
@@ -146,7 +149,7 @@ constexpr orc::TypeKind to_orc_type(cudf::type_id id, bool list_column_as_map)
     case cudf::type_id::TIMESTAMP_NANOSECONDS: return TypeKind::TIMESTAMP;
     case cudf::type_id::STRING: return TypeKind::STRING;
     case cudf::type_id::DECIMAL32:
-    case cudf::type_id::DECIMAL64:
+    case cudf::type_id::DECIMAL64: return TypeKind::DECIMAL;
     case cudf::type_id::DECIMAL128: return TypeKind::DECIMAL;
     case cudf::type_id::LIST: return list_column_as_map ? TypeKind::MAP : TypeKind::LIST;
     case cudf::type_id::STRUCT: return TypeKind::STRUCT;
@@ -758,6 +761,7 @@ std::vector<std::vector<rowgroup_rows>> calculate_aligned_rowgroup_bounds(
   rmm::cuda_stream_view stream)
 {
   if (segmentation.num_rowgroups() == 0) return {};
+  //-12733 core dump front end. 
 
   auto d_pd_set_counts_data = rmm::device_uvector<cudf::size_type>(
     orc_table.num_columns() * segmentation.num_rowgroups(), stream);
@@ -785,11 +789,16 @@ std::vector<std::vector<rowgroup_rows>> calculate_aligned_rowgroup_bounds(
      out_rowgroups = device_2dspan<rowgroup_rows>{aligned_rgs}] __device__(auto& idx) {
       uint32_t const col_idx = idx / stripes.size();
       // No alignment needed for root columns
+      //  issue-12598 mccub optional value() not support device code. it need a experimental feature. mgpu will not support it.
+#ifdef MGPU_BUILD
+      if (columns[col_idx].parent_index == UINT_MAX){ return;};
+#else
       if (not columns[col_idx].parent_index.has_value()) return;
+#endif
 
       auto const stripe_idx     = idx % stripes.size();
       auto const stripe         = stripes[stripe_idx];
-      auto const parent_col_idx = columns[col_idx].parent_index.value();
+      auto const parent_col_idx = columns[col_idx].parent_index;
       auto const parent_column  = columns[parent_col_idx];
       auto const stripe_end     = stripe.first + stripe.size;
 
@@ -860,12 +869,16 @@ std::vector<std::vector<rowgroup_rows>> calculate_aligned_rowgroup_bounds(
           // Find word in which we finish the search for missing bits (guaranteed to be available)
           while (bits_to_borrow != 0) {
             auto const mask = cudf::detail::get_mask_offset_word(
-              parent_column.pushdown_mask, 0, borrow_end, borrow_end + 32);
+              parent_column.pushdown_mask, 0, borrow_end, borrow_end + 64);// op2
+#ifdef MGPU_BUILD
+            auto const valid_in_word = __popcll(mask);
+#else
             auto const valid_in_word = __popc(mask);
+#endif
 
             if (valid_in_word > bits_to_borrow) break;
             bits_to_borrow -= valid_in_word;
-            borrow_end += 32;
+            borrow_end += 64;// op2
           }
 
           // Find the last of the missing bits (guaranteed to be available)
@@ -1322,16 +1335,18 @@ writer::impl::encoded_footer_statistics writer::impl::finish_statistic_blobs(
     auto const chunk_bytes = stripes_per_col * sizeof(statistics_chunk);
     auto const merge_bytes = stripes_per_col * sizeof(statistics_merge_group);
     for (size_t col = 0; col < num_columns; ++col) {
-      cudaMemcpyAsync(stat_chunks.data() + (num_stripes * col) + num_entries_seen,
-                      per_chunk_stats.stripe_stat_chunks[i].data() + col * stripes_per_col,
-                      chunk_bytes,
-                      cudaMemcpyDeviceToDevice,
-                      stream);
-      cudaMemcpyAsync(stats_merge.device_ptr() + (num_stripes * col) + num_entries_seen,
-                      per_chunk_stats.stripe_stat_merge[i].device_ptr() + col * stripes_per_col,
-                      merge_bytes,
-                      cudaMemcpyDeviceToDevice,
-                      stream);
+      CUDF_CUDA_TRY(
+        cudaMemcpyAsync(stat_chunks.data() + (num_stripes * col) + num_entries_seen,
+                        per_chunk_stats.stripe_stat_chunks[i].data() + col * stripes_per_col,
+                        chunk_bytes,
+                        cudaMemcpyDefault,
+                        stream.value()));
+      CUDF_CUDA_TRY(
+        cudaMemcpyAsync(stats_merge.device_ptr() + (num_stripes * col) + num_entries_seen,
+                        per_chunk_stats.stripe_stat_merge[i].device_ptr() + col * stripes_per_col,
+                        merge_bytes,
+                        cudaMemcpyDefault,
+                        stream.value()));
     }
     num_entries_seen += stripes_per_col;
   }
@@ -1346,11 +1361,11 @@ writer::impl::encoded_footer_statistics writer::impl::finish_statistic_blobs(
   }
 
   auto d_file_stats_merge = stats_merge.device_ptr(num_stripe_blobs);
-  cudaMemcpyAsync(d_file_stats_merge,
-                  file_stats_merge.data(),
-                  num_file_blobs * sizeof(statistics_merge_group),
-                  cudaMemcpyHostToDevice,
-                  stream);
+  CUDF_CUDA_TRY(cudaMemcpyAsync(d_file_stats_merge,
+                                file_stats_merge.data(),
+                                num_file_blobs * sizeof(statistics_merge_group),
+                                cudaMemcpyDefault,
+                                stream.value()));
 
   auto file_stat_chunks = stat_chunks.data() + num_stripe_blobs;
   detail::merge_group_statistics<detail::io_file_format::ORC>(
@@ -1497,7 +1512,7 @@ std::future<void> writer::impl::write_data_stream(gpu::StripeStream const& strm_
       return out_sink_->device_write_async(stream_in, length, stream);
     } else {
       CUDF_CUDA_TRY(
-        cudaMemcpyAsync(stream_out, stream_in, length, cudaMemcpyDeviceToHost, stream.value()));
+        cudaMemcpyAsync(stream_out, stream_in, length, cudaMemcpyDefault, stream.value()));
       stream.synchronize();
 
       out_sink_->host_write(stream_out, length);
@@ -1767,7 +1782,12 @@ orc_table_view make_orc_table_view(table_view const& table,
   auto const d_type_kinds = cudf::detail::make_device_uvector_async(type_kinds, stream);
 
   rmm::device_uvector<orc_column_device_view> d_orc_columns(orc_columns.size(), stream);
+#ifdef MGPU_BUILD
+//  issue-12598 mccub optional value() not support device code. it need a experimental feature. mgpu will not support it.
+  using stack_value_type = thrust::pair<column_device_view const*, uint32_t>;
+#else
   using stack_value_type = thrust::pair<column_device_view const*, thrust::optional<uint32_t>>;
+#endif
   rmm::device_uvector<stack_value_type> stack_storage(orc_columns.size(), stream);
 
   // pre-order append ORC device columns
@@ -1783,7 +1803,12 @@ orc_table_view make_orc_table_view(table_view const& table,
                        thrust::make_reverse_iterator(d_table.end()),
                        thrust::make_reverse_iterator(d_table.begin()),
                        [&stack](column_device_view const& c) {
+#ifdef MGPU_BUILD
+//  issue-12598 mccub optional value() not support device code. it need a experimental feature. mgpu will not support it.
+                         stack.push({&c, UINT_MAX});
+#else
                          stack.push({&c, thrust::nullopt});
+#endif
                        });
 
       uint32_t idx = 0;
@@ -1836,13 +1861,23 @@ hostdevice_2dvector<rowgroup_rows> calculate_rowgroup_bounds(orc_table_view cons
       thrust::transform(
         thrust::seq, cols.begin(), cols.end(), rg_bounds[rg_idx].begin(), [&](auto const& col) {
           // Root column
+#ifdef MGPU_BUILD
+//  issue-12598 mccub optional value() not support device code. it need a experimental feature. mgpu will not support it.
+          if (col.parent_index == UINT_MAX) {
+#else
           if (!col.parent_index.has_value()) {
+#endif
             size_type const rows_begin = rg_idx * rowgroup_size;
             auto const rows_end = thrust::min<size_type>((rg_idx + 1) * rowgroup_size, col.size());
             return rowgroup_rows{rows_begin, rows_end};
           } else {
             // Child column
+#ifdef MGPU_BUILD
+//  issue-12598 mccub optional value() not support device code. it need a experimental feature. mgpu will not support it.
+            auto const parent_index           = col.parent_index;
+#else
             auto const parent_index           = *col.parent_index;
+#endif
             orc_column_device_view parent_col = cols[parent_index];
             auto const parent_rg              = rg_bounds[rg_idx][parent_index];
             if (parent_col.type().id() != type_id::LIST) {
@@ -1885,8 +1920,14 @@ encoder_decimal_info decimal_chunk_sizes(orc_table_view& orc_table,
                          auto const& col          = d_cols[col_idx];
                          auto const pushdown_mask = [&]() -> cudf::bitmask_type const* {
                            auto const parent_index = d_cols[col_idx].parent_index;
+#ifdef MGPU_BUILD
+//  issue-12598 mccub optional value() not support device code. it need a experimental feature. mgpu will not support it.
+                           if (parent_index == UINT_MAX) {return nullptr;};
+                           return d_cols[parent_index].pushdown_mask;
+#else
                            if (!parent_index.has_value()) return nullptr;
                            return d_cols[parent_index.value()].pushdown_mask;
+#endif
                          }();
 
                          if (col.is_null(idx) or not bit_value_or(pushdown_mask, idx, true))
@@ -2011,7 +2052,12 @@ string_dictionaries allocate_dictionaries(orc_table_view const& orc_table,
 }
 
 struct string_length_functor {
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ inline size_type operator()(int const i) const
+#else
   __device__ inline size_type operator()(int const i) const
+#endif
   {
     // we translate from 0 -> num_chunks * 2 because each statistic has a min and max
     // string and we need to calculate lengths for both.

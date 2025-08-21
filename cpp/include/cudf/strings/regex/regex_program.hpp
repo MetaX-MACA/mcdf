@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -105,7 +109,7 @@ struct regex_program {
   int32_t groups_count() const;
 
   /**
-   * @brief Return the pattern used to create this instance
+   * @brief Return the size of the working memory for the regex execution
    *
    * @param num_strings Number of strings for computation
    * @return Size of the working memory in bytes

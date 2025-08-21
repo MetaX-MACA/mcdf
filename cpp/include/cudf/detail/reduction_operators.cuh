@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -91,7 +95,11 @@ struct simple_op {
   template <typename ResultType>
   auto get_element_transformer()
   {
+#ifdef MGPU_BUILD
+    using element_transformer = typename Derived::template transformer<ResultType>;
+#else
     using element_transformer = typename Derived::transformer<ResultType>;
+#endif
     return element_transformer{};
   }
 
@@ -106,7 +114,11 @@ struct simple_op {
   template <typename ResultType>
   auto get_null_replacing_element_transformer()
   {
+#ifdef MGPU_BUILD
+    using element_transformer = typename Derived::template transformer<ResultType>;
+#else
     using element_transformer = typename Derived::transformer<ResultType>;
+#endif
     return null_replacing_transformer<ResultType, element_transformer>{get_identity<ResultType>(),
                                                                        element_transformer{}};
   }
@@ -181,14 +193,27 @@ struct compound_op : public simple_op<Derived> {
   /**
    * @copydoc simple_op<Derived>::template get_null_replacing_element_transformer<ResultType>()
    */
+#ifdef MGPU_BUILD
+  template <typename ResultType>
+  auto get_null_replacing_element_transformer()
+  {
+    using element_transformer = typename Derived::template transformer<ResultType>;
+    using OutputType          = typename Derived::template intermediate<ResultType>::IntermediateType;
+
+    return null_replacing_transformer<OutputType, element_transformer>{
+      simple_op<Derived>::template get_identity<OutputType>(), element_transformer{}};
+  }
+#else
   template <typename ResultType>
   auto get_null_replacing_element_transformer() override
   {
     using element_transformer = typename Derived::transformer<ResultType>;
     using OutputType          = typename Derived::intermediate<ResultType>::IntermediateType;
+
     return null_replacing_transformer<OutputType, element_transformer>{
       simple_op<Derived>::template get_identity<OutputType>(), element_transformer{}};
   }
+#endif
   /**
    * @brief  computes the transformed result from result of simple operator.
    *

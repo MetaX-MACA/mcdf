@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2022-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -74,7 +78,7 @@ class bgzip_data_chunk_reader : public data_chunk_reader {
   {
     device.resize(host.size(), stream);
     CUDF_CUDA_TRY(cudaMemcpyAsync(
-      device.data(), host.data(), host.size() * sizeof(T), cudaMemcpyHostToDevice, stream.value()));
+      device.data(), host.data(), host.size() * sizeof(T), cudaMemcpyDefault, stream.value()));
   }
 
   struct decompression_blocks {
@@ -183,9 +187,7 @@ class bgzip_data_chunk_reader : public data_chunk_reader {
       read_pos                     = 0;
       is_decompressed              = false;
     }
-
     [[nodiscard]] std::size_t num_blocks() const { return h_compressed_offsets.size() - 1; }
-
     [[nodiscard]] std::size_t compressed_size() const { return h_compressed_offsets.back(); }
 
     [[nodiscard]] std::size_t decompressed_size() const { return h_decompressed_offsets.back(); }
@@ -304,7 +306,7 @@ class bgzip_data_chunk_reader : public data_chunk_reader {
         cudaMemcpyAsync(data.data(),
                         _curr_blocks.d_decompressed_blocks.data() + _curr_blocks.read_pos,
                         read_size,
-                        cudaMemcpyDeviceToDevice,
+                        cudaMemcpyDefault,
                         stream.value()));
       // record the host-to-device copy, decompression and device copy
       CUDF_CUDA_TRY(cudaEventRecord(_curr_blocks.event, stream.value()));
@@ -319,12 +321,12 @@ class bgzip_data_chunk_reader : public data_chunk_reader {
     CUDF_CUDA_TRY(cudaMemcpyAsync(data.data(),
                                   _prev_blocks.d_decompressed_blocks.data() + _prev_blocks.read_pos,
                                   _prev_blocks.remaining_size(),
-                                  cudaMemcpyDeviceToDevice,
+                                  cudaMemcpyDefault,
                                   stream.value()));
     CUDF_CUDA_TRY(cudaMemcpyAsync(data.data() + _prev_blocks.remaining_size(),
                                   _curr_blocks.d_decompressed_blocks.data() + _curr_blocks.read_pos,
                                   read_size - _prev_blocks.remaining_size(),
-                                  cudaMemcpyDeviceToDevice,
+                                  cudaMemcpyDefault,
                                   stream.value()));
     // record the host-to-device copy, decompression and device copy
     CUDF_CUDA_TRY(cudaEventRecord(_curr_blocks.event, stream.value()));

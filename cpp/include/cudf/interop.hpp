@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -20,8 +24,10 @@
 // override the `ReadNext` method of `arrow::RecordBatchReader::ReadNext`
 // triggering warning 611-D from nvcc.
 #pragma nv_diag_suppress 611
+#pragma nv_diag_suppress 2810
 #include <arrow/api.h>
 #pragma nv_diag_default 611
+#pragma nv_diag_default 2810
 
 #include <cudf/column/column.hpp>
 #include <cudf/detail/transform.hpp>

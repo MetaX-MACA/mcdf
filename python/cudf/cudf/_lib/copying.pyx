@@ -1,7 +1,8 @@
-# Copyright (c) 2020-2022, NVIDIA CORPORATION.
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
+# Copyright (c) 2020-2023, NVIDIA CORPORATION.
 
 import pickle
-import warnings
 
 from libc.stdint cimport int32_t, uint8_t, uintptr_t
 from libcpp cimport bool
@@ -9,7 +10,7 @@ from libcpp.memory cimport make_shared, make_unique, shared_ptr, unique_ptr
 from libcpp.utility cimport move
 from libcpp.vector cimport vector
 
-from rmm._lib.device_buffer cimport DeviceBuffer
+from rmmx._lib.device_buffer cimport DeviceBuffer
 
 import cudf
 from cudf.core.buffer import Buffer, acquire_spill_lock, as_buffer
@@ -628,19 +629,9 @@ def shift(Column input, int offset, object fill_value=None):
     cdef DeviceScalar fill
 
     if isinstance(fill_value, DeviceScalar):
-        fill_value_type = fill_value.dtype
         fill = fill_value
     else:
-        fill_value_type = type(fill_value)
         fill = as_device_scalar(fill_value, input.dtype)
-
-    if not cudf.utils.dtypes._can_cast(input.dtype, fill_value_type):
-        warnings.warn(
-            f"Passing {fill_value_type} to shift is deprecated and will "
-            f"raise in a future version"
-            f", pass a {input.dtype} scalar instead.",
-            FutureWarning,
-        )
 
     cdef column_view c_input = input.view()
     cdef int32_t c_offset = offset
@@ -776,7 +767,7 @@ cdef class _CPackedColumns:
         gpu_data = Buffer.deserialize(header["data"], frames)
 
         dbuf = DeviceBuffer(
-            ptr=gpu_data.ptr,
+            ptr=gpu_data.get_ptr(mode="write"),
             size=gpu_data.nbytes
         )
 

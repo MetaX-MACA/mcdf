@@ -1,4 +1,4 @@
-# Copyright (c) 2019-2022, NVIDIA CORPORATION.
+# Copyright (c) 2019-2023, NVIDIA CORPORATION.
 
 import datetime
 import glob
@@ -20,6 +20,7 @@ from packaging import version
 from pyarrow import fs as pa_fs, parquet as pq
 
 import cudf
+from cudf.core._compat import PANDAS_LT_153
 from cudf.io.parquet import (
     ParquetDatasetWriter,
     ParquetWriter,
@@ -68,16 +69,17 @@ def simple_pdf(request):
         "float32",
         "float64",
     ]
-    renamer = {
-        "C_l0_g" + str(idx): "col_" + val for (idx, val) in enumerate(types)
-    }
     typer = {"col_" + val: val for val in types}
     ncols = len(types)
     nrows = request.param
 
     # Create a pandas dataframe with random data of mixed types
-    test_pdf = pd._testing.makeCustomDataframe(
-        nrows=nrows, ncols=ncols, data_gen_f=lambda r, c: r, r_idx_type="i"
+    test_pdf = pd.DataFrame(
+        [list(range(ncols * i, ncols * (i + 1))) for i in range(nrows)],
+        columns=pd.Index([f"col_{typ}" for typ in types], name="foo"),
+        # Need to ensure that this index is not a RangeIndex to get the
+        # expected round-tripping behavior from Parquet reader/writer.
+        index=pd.Index(list(range(nrows))),
     )
     # Delete the name of the column index, and rename the row index
     test_pdf.columns.name = None
@@ -85,7 +87,7 @@ def simple_pdf(request):
 
     # Cast all the column dtypes to objects, rename them, and then cast to
     # appropriate types
-    test_pdf = test_pdf.astype("object").rename(renamer, axis=1).astype(typer)
+    test_pdf = test_pdf.astype("object").astype(typer)
 
     return test_pdf
 
@@ -113,16 +115,17 @@ def build_pdf(num_columns, day_resolution_timestamps):
         "datetime64[us]",
         "str",
     ]
-    renamer = {
-        "C_l0_g" + str(idx): "col_" + val for (idx, val) in enumerate(types)
-    }
     typer = {"col_" + val: val for val in types}
     ncols = len(types)
     nrows = num_columns.param
 
     # Create a pandas dataframe with random data of mixed types
-    test_pdf = pd._testing.makeCustomDataframe(
-        nrows=nrows, ncols=ncols, data_gen_f=lambda r, c: r, r_idx_type="i"
+    test_pdf = pd.DataFrame(
+        [list(range(ncols * i, ncols * (i + 1))) for i in range(nrows)],
+        columns=pd.Index([f"col_{typ}" for typ in types], name="foo"),
+        # Need to ensure that this index is not a RangeIndex to get the
+        # expected round-tripping behavior from Parquet reader/writer.
+        index=pd.Index(list(range(nrows))),
     )
     # Delete the name of the column index, and rename the row index
     test_pdf.columns.name = None
@@ -130,7 +133,7 @@ def build_pdf(num_columns, day_resolution_timestamps):
 
     # Cast all the column dtypes to objects, rename them, and then cast to
     # appropriate types
-    test_pdf = test_pdf.rename(renamer, axis=1).astype(typer)
+    test_pdf = test_pdf.astype(typer)
 
     # make datetime64's a little more interesting by increasing the range of
     # dates note that pandas will convert these to ns timestamps, so care is
@@ -204,12 +207,12 @@ def rdg_seed():
 
 
 def make_pdf(nrows, ncolumns=1, nvalids=0, dtype=np.int64):
-    test_pdf = pd._testing.makeCustomDataframe(
-        nrows=nrows,
-        ncols=1,
-        data_gen_f=lambda r, c: r,
-        dtype=dtype,
-        r_idx_type="i",
+    test_pdf = pd.DataFrame(
+        [list(range(ncolumns * i, ncolumns * (i + 1))) for i in range(nrows)],
+        columns=pd.Index(["foo"], name="bar"),
+        # Need to ensure that this index is not a RangeIndex to get the
+        # expected round-tripping behavior from Parquet reader/writer.
+        index=pd.Index(list(range(nrows))),
     )
     test_pdf.columns.name = None
 
@@ -626,7 +629,7 @@ def test_parquet_reader_spark_timestamps(datadir):
 
     assert_eq(expect, got)
 
-
+@pytest.mark.skip("decimal128 not supported on mgpu")
 def test_parquet_reader_spark_decimals(datadir):
     fname = datadir / "spark_decimal.parquet"
 
@@ -636,6 +639,7 @@ def test_parquet_reader_spark_decimals(datadir):
     assert_eq(expect, got)
 
 
+@pytest.mark.skip("decimal128 not supported on mgpu")
 @pytest.mark.parametrize("columns", [["a"], ["b", "a"], None])
 def test_parquet_reader_decimal128(datadir, columns):
     fname = datadir / "nested_decimal128_file.parquet"
@@ -989,6 +993,7 @@ def list_gen(gen, num_rows, lists_per_row, list_size, include_validity=False):
     ]
 
 
+
 def test_parquet_reader_list_large(tmpdir):
     expect = pd.DataFrame({"a": list_gen(int_gen, 256, 80, 50)})
     fname = tmpdir.join("test_parquet_reader_list_large.parquet")
@@ -1055,6 +1060,7 @@ def test_parquet_reader_list_large_multi_rowgroup(tmpdir):
     got = cudf.read_parquet(fname)
 
     assert_eq(expect, got)
+
 
 
 def test_parquet_reader_list_large_multi_rowgroup_nulls(tmpdir):
@@ -1541,7 +1547,6 @@ def test_parquet_writer_gpu_false_index(tmpdir, simple_pdf, simple_gdf):
 
     assert_eq(expect, got, check_categorical=False)
 
-
 def test_parquet_writer_gpu_multi_index(tmpdir, simple_pdf, simple_gdf):
     gdf_fname = tmpdir.join("gdf.parquet")
     pdf_fname = tmpdir.join("pdf.parquet")
@@ -1585,7 +1590,9 @@ def test_parquet_writer_gpu_chunked_context(tmpdir, simple_pdf, simple_gdf):
         writer.write_table(simple_gdf)
         writer.write_table(simple_gdf)
 
-    assert_eq(pd.read_parquet(gdf_fname), pd.concat([simple_pdf, simple_pdf]))
+    got = pd.read_parquet(gdf_fname)
+    expect = pd.concat([simple_pdf, simple_pdf])
+    assert_eq(got, expect)
 
 
 def test_parquet_write_bytes_io(simple_gdf):
@@ -2169,16 +2176,30 @@ def test_parquet_nullable_boolean(tmpdir, engine):
     assert_eq(actual_gdf, expected_gdf)
 
 
+def run_parquet_index(pdf, index):
+    pandas_buffer = BytesIO()
+    cudf_buffer = BytesIO()
+
+    gdf = cudf.from_pandas(pdf)
+
+    pdf.to_parquet(pandas_buffer, index=index)
+    gdf.to_parquet(cudf_buffer, index=index)
+
+    expected = pd.read_parquet(cudf_buffer)
+    actual = cudf.read_parquet(pandas_buffer)
+
+    assert_eq(expected, actual, check_index_type=True)
+
+    expected = pd.read_parquet(pandas_buffer)
+    actual = cudf.read_parquet(cudf_buffer)
+
+    assert_eq(expected, actual, check_index_type=True)
+
+
 @pytest.mark.parametrize(
     "pdf",
     [
         pd.DataFrame(index=[1, 2, 3]),
-        pytest.param(
-            pd.DataFrame(index=pd.RangeIndex(0, 10, 1)),
-            marks=pytest.mark.xfail(
-                reason="https://issues.apache.org/jira/browse/ARROW-10643"
-            ),
-        ),
         pd.DataFrame({"a": [1, 2, 3]}, index=[0.43534, 345, 0.34534]),
         pd.DataFrame(
             {"b": [11, 22, 33], "c": ["a", "b", "c"]},
@@ -2207,23 +2228,21 @@ def test_parquet_nullable_boolean(tmpdir, engine):
 )
 @pytest.mark.parametrize("index", [None, True, False])
 def test_parquet_index(pdf, index):
-    pandas_buffer = BytesIO()
-    cudf_buffer = BytesIO()
+    run_parquet_index(pdf, index)
 
-    gdf = cudf.from_pandas(pdf)
 
-    pdf.to_parquet(pandas_buffer, index=index)
-    gdf.to_parquet(cudf_buffer, index=index)
+@pytest.mark.parametrize("index", [None, True])
+@pytest.mark.xfail(
+    reason="https://github.com/rapidsai/cudf/issues/12243",
+)
+def test_parquet_index_empty(index):
+    pdf = pd.DataFrame(index=pd.RangeIndex(0, 10, 1))
+    run_parquet_index(pdf, index)
 
-    expected = pd.read_parquet(cudf_buffer)
-    actual = cudf.read_parquet(pandas_buffer)
 
-    assert_eq(expected, actual, check_index_type=True)
-
-    expected = pd.read_parquet(pandas_buffer)
-    actual = cudf.read_parquet(cudf_buffer)
-
-    assert_eq(expected, actual, check_index_type=True)
+def test_parquet_no_index_empty():
+    pdf = pd.DataFrame(index=pd.RangeIndex(0, 10, 1))
+    run_parquet_index(pdf, index=False)
 
 
 @pytest.mark.parametrize("engine", ["cudf", "pyarrow"])
@@ -2406,7 +2425,8 @@ def test_parquet_writer_list_statistics(tmpdir):
                 ]
             },
             marks=pytest.mark.xfail(
-                reason="https://github.com/rapidsai/cudf/issues/7562"
+                condition=PANDAS_LT_153,
+                reason="pandas assertion fixed in pandas 1.5.3",
             ),
         ),
     ],
@@ -2429,6 +2449,8 @@ def test_parquet_writer_nested(tmpdir, data):
 )
 @pytest.mark.parametrize("data", [[1, 2, 3], [0.00, 0.01, None, 0.5]])
 def test_parquet_writer_decimal(decimal_type, data):
+    if decimal_type == cudf.Decimal128Dtype:
+        pytest.skip("cudf.Decimal128Dtype not supported on mgpu")
     gdf = cudf.DataFrame({"val": data})
 
     gdf["dec_val"] = gdf["val"].astype(decimal_type(7, 2))
@@ -2479,6 +2501,9 @@ def test_parquet_writer_nulls_pandas_read(tmpdir, pdf):
     [cudf.Decimal32Dtype, cudf.Decimal64Dtype, cudf.Decimal128Dtype],
 )
 def test_parquet_decimal_precision(tmpdir, decimal_type):
+    if decimal_type == cudf.Decimal128Dtype:
+        pytest.skip("cudf.Decimal128Dtype not supported on mgpu")
+
     df = cudf.DataFrame({"val": ["3.5", "4.2"]}).astype(decimal_type(5, 2))
     assert df.val.dtype.precision == 5
 
@@ -2519,7 +2544,7 @@ def test_parquet_reader_one_level_list(datadir):
 
     assert_eq(expect, got)
 
-
+@pytest.mark.skip("decimal128 not supported on mgpu")
 def test_parquet_reader_binary_decimal(datadir):
     fname = datadir / "binary_decimal.parquet"
 
@@ -2727,3 +2752,11 @@ def test_parquet_roundtrip_time_delta():
     buffer = BytesIO()
     df.to_parquet(buffer)
     assert_eq(df, cudf.read_parquet(buffer))
+
+
+def test_parquet_reader_malformed_file(datadir):
+    fname = datadir / "nested-unsigned-malformed.parquet"
+
+    # expect a failure when reading the whole file
+    with pytest.raises(RuntimeError):
+        cudf.read_parquet(fname)

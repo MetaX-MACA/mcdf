@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -124,7 +128,7 @@ std::unique_ptr<column> grouped_rolling_window(table_view const& group_keys,
 
   using sort_groupby_helper = cudf::groupby::detail::sort::sort_groupby_helper;
 
-  sort_groupby_helper helper{group_keys, cudf::null_policy::INCLUDE, cudf::sorted::YES};
+  sort_groupby_helper helper{group_keys, cudf::null_policy::INCLUDE, cudf::sorted::YES, {}};
   auto const& group_offsets{helper.group_offsets(stream)};
   auto const& group_labels{helper.group_labels(stream)};
 
@@ -148,7 +152,12 @@ std::unique_ptr<column> grouped_rolling_window(table_view const& group_keys,
 
   auto preceding_calculator = [d_group_offsets = group_offsets.data(),
                                d_group_labels  = group_labels.data(),
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+                               preceding_window] __host__ __device__(size_type idx) {
+#else
                                preceding_window] __device__(size_type idx) {
+#endif
     auto group_label = d_group_labels[idx];
     auto group_start = d_group_offsets[group_label];
     return thrust::minimum{}(preceding_window,
@@ -993,7 +1002,7 @@ std::unique_ptr<column> grouped_range_rolling_window(table_view const& group_key
 
   index_vector group_offsets(0, stream), group_labels(0, stream);
   if (group_keys.num_columns() > 0) {
-    sort_groupby_helper helper{group_keys, cudf::null_policy::INCLUDE, cudf::sorted::YES};
+    sort_groupby_helper helper{group_keys, cudf::null_policy::INCLUDE, cudf::sorted::YES, {}};
     group_offsets = index_vector(helper.group_offsets(stream), stream);
     group_labels  = index_vector(helper.group_labels(stream), stream);
   }

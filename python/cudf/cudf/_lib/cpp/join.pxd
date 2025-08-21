@@ -5,7 +5,7 @@ from libcpp.memory cimport unique_ptr
 from libcpp.pair cimport pair
 from libcpp.vector cimport vector
 
-from rmm._lib.device_uvector cimport device_uvector
+from rmmx._lib.device_uvector cimport device_uvector
 
 from cudf._lib.cpp.column.column cimport column
 from cudf._lib.cpp.table.table cimport table

@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -124,7 +128,12 @@ struct pair_expression_equality : public expression_equality<has_nulls> {
   // until we get to the expression evaluator, which needs to convert back to
   // left/right semantics because the conditional expression need not be
   // commutative.
+#ifdef MGPU_BUILD
+// issue-18314 mgpucc compile mixed join size kernel is very slow. chagne to noline will speed up and use less privagte memory. need more check.
+  __device__ bool operator()(pair_type const& build_row,
+#else
   __device__ __forceinline__ bool operator()(pair_type const& build_row,
+#endif
                                              pair_type const& probe_row) const noexcept
   {
     auto output_dest = cudf::ast::detail::value_expression_result<bool, has_nulls>();

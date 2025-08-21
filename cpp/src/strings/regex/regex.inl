@@ -320,8 +320,9 @@ __device__ __forceinline__ int32_t reprog_device::regexec(string_view const dstr
             // after the last character OR:
             // - for MULTILINE, if current character is new-line
             // - for non-MULTILINE, the very last character of the string can also be a new-line
-            if (last_character || (c == '\n' && ((inst.u1.c == '$') ||
-                                                 (itr.byte_offset() + 1 == dstr.size_bytes())))) {
+            if (last_character ||
+                ((c == '\n') && (inst.u1.c != 'Z') &&
+                 ((inst.u1.c == '$') || (itr.byte_offset() + 1 == dstr.size_bytes())))) {
               id_activate = inst.u2.next_id;
               expanded    = true;
             }
@@ -406,15 +407,15 @@ __device__ __forceinline__ int32_t reprog_device::find(int32_t const thread_idx,
   return rtn;
 }
 
-__device__ __forceinline__ match_result reprog_device::extract(int32_t const thread_idx,
+__device__ __forceinline__ match_pair reprog_device::extract(int32_t const thread_idx,
                                                                string_view const dstr,
                                                                cudf::size_type begin,
                                                                cudf::size_type end,
                                                                cudf::size_type const group_id) const
 {
   end = begin + 1;
-  return call_regexec(thread_idx, dstr, begin, end, group_id + 1) > 0 ? match_result({begin, end})
-                                                                      : thrust::nullopt;
+  return call_regexec(thread_idx, dstr, begin, end, group_id + 1) > 0 ? match_pair({begin, end})
+                                                                      : match_pair({0,-1});//handles empty strings. for empty end will be 0 . conflict with this result
 }
 
 __device__ __forceinline__ int32_t reprog_device::call_regexec(int32_t const thread_idx,

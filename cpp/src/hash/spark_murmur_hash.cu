@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -32,7 +36,11 @@ namespace detail {
 namespace {
 
 using spark_hash_value_type = int32_t;
-
+//  issue-12354 mgpucc compile will fail when add cudf_enable_if.
+// the second parm CUDF_ENABLE_IF(not cudf::is_nested<Key>()) has two usage. 
+// one is type check which guarantee key is not same as list view. 
+// another is add default param nullptr.
+// mgpucc is not all ok in template. so use using to fix compile error;
 template <typename Key, CUDF_ENABLE_IF(not cudf::is_nested<Key>())>
 struct SparkMurmurHash3_32 {
   using result_type = spark_hash_value_type;
@@ -206,8 +214,14 @@ spark_hash_value_type __device__ inline SparkMurmurHash3_32<numeric::decimal128>
   // Generates the Spark MurmurHash3 hash value, mimicking the conversion:
   // java.math.BigDecimal.valueOf(unscaled_value, _scale).unscaledValue().toByteArray()
   // https://github.com/apache/spark/blob/master/sql/catalyst/src/main/scala/org/apache/spark/sql/catalyst/expressions/hash.scala#L381
+#ifndef issue_15361_128_BIT
+// issue-19370
   __int128_t const val               = key.value();
   constexpr cudf::size_type key_size = sizeof(__int128_t);
+#else
+  int64_t const val               = key.value();
+  constexpr cudf::size_type key_size = sizeof(int64_t);
+#endif
   std::byte const* data              = reinterpret_cast<std::byte const*>(&val);
 
   // Small negative values start with 0xff..., small positive values start with 0x00...
@@ -235,7 +249,12 @@ spark_hash_value_type __device__ inline SparkMurmurHash3_32<numeric::decimal128>
   if ((length < key_size) && (is_negative ^ bool(data[length - 1] & std::byte{0x80}))) { ++length; }
 
   // Convert to big endian by reversing the range of nonzero bytes. Only those bytes are hashed.
+// issue-19370
+#ifndef issue_15361_128_BIT
   __int128_t big_endian_value = 0;
+#else
+  int64_t big_endian_value = 0;
+#endif
   auto big_endian_data        = reinterpret_cast<std::byte*>(&big_endian_value);
   thrust::reverse_copy(thrust::seq, data, data + length, big_endian_data);
   return compute_bytes(big_endian_data, length);
@@ -392,6 +411,10 @@ void check_hash_compatibility(table_view const& input)
 
 }  // namespace
 
+//  issue-12354 mgpucc compiler will fail. using row_hasher.device_hasher<SparkMurmurHash3_32_t to avoid
+template<typename Key>
+using SparkMurmurHash3_32_t =  SparkMurmurHash3_32<Key,  nullptr >;
+
 std::unique_ptr<column> spark_murmur_hash3_32(table_view const& input,
                                               uint32_t seed,
                                               rmm::cuda_stream_view stream,
@@ -418,7 +441,7 @@ std::unique_ptr<column> spark_murmur_hash3_32(table_view const& input,
     rmm::exec_policy(stream),
     output_view.begin<spark_hash_value_type>(),
     output_view.end<spark_hash_value_type>(),
-    row_hasher.device_hasher<SparkMurmurHash3_32, spark_murmur_device_row_hasher>(nullable, seed));
+    row_hasher.device_hasher<SparkMurmurHash3_32_t, spark_murmur_device_row_hasher>(nullable, seed));
 
   return output;
 }

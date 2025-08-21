@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -42,7 +46,7 @@ using cudf::jni::release_as_jlong;
 
 extern "C" {
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_sequence(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_ColumnVector_sequence(JNIEnv *env, jclass,
                                                                   jlong j_initial_val, jlong j_step,
                                                                   jint row_count) {
   JNI_NULL_CHECK(env, j_initial_val, "scalar is null", 0);
@@ -56,7 +60,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_sequence(JNIEnv *env, j
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_sequences(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_ColumnVector_sequences(JNIEnv *env, jclass,
                                                                    jlong j_start_handle,
                                                                    jlong j_size_handle,
                                                                    jlong j_step_handle) {
@@ -74,7 +78,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_sequences(JNIEnv *env, 
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_fromArrow(
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_ColumnVector_fromArrow(
     JNIEnv *env, jclass, jint j_type, jlong j_col_length, jlong j_null_count, jobject j_data_obj,
     jobject j_validity_obj, jobject j_offsets_obj) {
   try {
@@ -149,7 +153,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_fromArrow(
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_stringConcatenation(
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_ColumnVector_stringConcatenation(
     JNIEnv *env, jclass, jlongArray column_handles, jlong separator, jlong narep,
     jboolean separate_nulls) {
   JNI_NULL_CHECK(env, column_handles, "array of column handles is null", 0);
@@ -170,7 +174,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_stringConcatenation(
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_stringConcatenationSepCol(
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_ColumnVector_stringConcatenationSepCol(
     JNIEnv *env, jclass, jlongArray column_handles, jlong sep_handle, jlong separator_narep,
     jlong col_narep, jboolean separate_nulls) {
   JNI_NULL_CHECK(env, column_handles, "array of column handles is null", 0);
@@ -195,7 +199,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_stringConcatenationSepC
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_concatListByRow(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_ColumnVector_concatListByRow(JNIEnv *env, jclass,
                                                                          jlongArray column_handles,
                                                                          jboolean ignore_null) {
   JNI_NULL_CHECK(env, column_handles, "array of column handles is null", 0);
@@ -212,7 +216,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_concatListByRow(JNIEnv 
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_makeList(JNIEnv *env, jobject j_object,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_ColumnVector_makeList(JNIEnv *env, jobject j_object,
                                                                   jlongArray handles, jlong j_type,
                                                                   jint scale, jlong row_count) {
   using ScalarType = cudf::scalar_type_t<cudf::size_type>;
@@ -246,7 +250,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_makeList(JNIEnv *env, j
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_makeListFromOffsets(
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_ColumnVector_makeListFromOffsets(
     JNIEnv *env, jobject j_object, jlong child_handle, jlong offsets_handle, jlong row_count) {
   JNI_NULL_CHECK(env, child_handle, "child_handle is null", 0)
   JNI_NULL_CHECK(env, offsets_handle, "offsets_handle is null", 0)
@@ -264,7 +268,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_makeListFromOffsets(
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_fromScalar(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_ColumnVector_fromScalar(JNIEnv *env, jclass,
                                                                     jlong j_scalar,
                                                                     jint row_count) {
   JNI_NULL_CHECK(env, j_scalar, "scalar is null", 0);
@@ -285,7 +289,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_fromScalar(JNIEnv *env,
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_concatenate(JNIEnv *env, jclass clazz,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_ColumnVector_concatenate(JNIEnv *env, jclass clazz,
                                                                      jlongArray column_handles) {
   JNI_NULL_CHECK(env, column_handles, "input columns are null", 0);
   using cudf::column;
@@ -302,7 +306,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_concatenate(JNIEnv *env
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_hash(JNIEnv *env, jobject j_object,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_ColumnVector_hash(JNIEnv *env, jobject j_object,
                                                               jlongArray column_handles,
                                                               jint hash_function_id, jint seed) {
   JNI_NULL_CHECK(env, column_handles, "array of column handles is null", 0);
@@ -322,7 +326,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_hash(JNIEnv *env, jobje
 // only be called from the CudfColumn child class.
 ////////
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_ColumnVector_deleteCudfColumn(JNIEnv *env,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_ColumnVector_deleteCudfColumn(JNIEnv *env,
                                                                          jobject j_object,
                                                                          jlong handle) {
   JNI_NULL_CHECK(env, handle, "column handle is null", );
@@ -333,7 +337,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_ColumnVector_deleteCudfColumn(JNIEnv 
   CATCH_STD(env, )
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_ColumnVector_setNativeNullCountColumn(JNIEnv *env,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_ColumnVector_setNativeNullCountColumn(JNIEnv *env,
                                                                                  jobject j_object,
                                                                                  jlong handle,
                                                                                  jint null_count) {
@@ -346,7 +350,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_ColumnVector_setNativeNullCountColumn
   CATCH_STD(env, );
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_getNativeColumnView(JNIEnv *env,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_ColumnVector_getNativeColumnView(JNIEnv *env,
                                                                              jobject j_object,
                                                                              jlong handle) {
   JNI_NULL_CHECK(env, handle, "native handle is null", 0);
@@ -358,7 +362,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_getNativeColumnView(JNI
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_makeEmptyCudfColumn(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_ColumnVector_makeEmptyCudfColumn(JNIEnv *env, jclass,
                                                                              jint j_type,
                                                                              jint scale) {
 
@@ -370,7 +374,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ColumnVector_makeEmptyCudfColumn(JNI
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jint JNICALL Java_ai_rapids_cudf_ColumnVector_getNativeNullCountColumn(JNIEnv *env,
+JNIEXPORT jint JNICALL Java_ai_mxmap_cudf_ColumnVector_getNativeNullCountColumn(JNIEnv *env,
                                                                                  jobject j_object,
                                                                                  jlong handle) {
   JNI_NULL_CHECK(env, handle, "native handle is null", 0);

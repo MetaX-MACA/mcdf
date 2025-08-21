@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -42,7 +46,7 @@ namespace {
 // Alignment to which the RMM memory resource will round allocation sizes
 constexpr std::size_t RMM_ALLOC_SIZE_ALIGNMENT = 256;
 
-constexpr char const *RMM_EXCEPTION_CLASS = "ai/rapids/cudf/RmmException";
+constexpr char const *RMM_EXCEPTION_CLASS = "ai/mxmap/cudf/RmmException";
 
 /**
  * @brief Base class so we can template tracking_resource_adaptor but
@@ -460,7 +464,7 @@ std::unique_ptr<rmm::mr::cuda_memory_resource> Cuda_memory_resource{};
 
 extern "C" {
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Rmm_initializeInternal(JNIEnv *env, jclass clazz,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Rmm_initializeInternal(JNIEnv *env, jclass clazz,
                                                                   jint allocation_mode, jint log_to,
                                                                   jstring jpath, jlong pool_size) {
   try {
@@ -552,7 +556,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Rmm_initializeInternal(JNIEnv *env, j
   CATCH_STD(env, )
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Rmm_shutdownInternal(JNIEnv *env, jclass clazz) {
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Rmm_shutdownInternal(JNIEnv *env, jclass clazz) {
   try {
     cudf::jni::auto_set_device(env);
     set_java_device_memory_resource(env, nullptr, nullptr, nullptr, false);
@@ -570,25 +574,25 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Rmm_shutdownInternal(JNIEnv *env, jcl
   CATCH_STD(env, )
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Rmm_getTotalBytesAllocated(JNIEnv *env, jclass) {
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Rmm_getTotalBytesAllocated(JNIEnv *env, jclass) {
   return get_total_bytes_allocated();
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Rmm_getMaximumTotalBytesAllocated(JNIEnv *env, jclass) {
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Rmm_getMaximumTotalBytesAllocated(JNIEnv *env, jclass) {
   return get_max_total_allocated();
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Rmm_resetScopedMaximumBytesAllocatedInternal(
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Rmm_resetScopedMaximumBytesAllocatedInternal(
     JNIEnv *env, jclass, jlong initialValue) {
   reset_scoped_max_total_allocated(initialValue);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Rmm_getScopedMaximumBytesAllocated(JNIEnv *env,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Rmm_getScopedMaximumBytesAllocated(JNIEnv *env,
                                                                                jclass) {
   return get_scoped_max_total_allocated();
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Rmm_allocInternal(JNIEnv *env, jclass clazz, jlong size,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Rmm_allocInternal(JNIEnv *env, jclass clazz, jlong size,
                                                               jlong stream) {
   try {
     cudf::jni::auto_set_device(env);
@@ -600,7 +604,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Rmm_allocInternal(JNIEnv *env, jclas
   CATCH_STD(env, 0)
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Rmm_free(JNIEnv *env, jclass clazz, jlong ptr,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Rmm_free(JNIEnv *env, jclass clazz, jlong ptr,
                                                     jlong size, jlong stream) {
   try {
     cudf::jni::auto_set_device(env);
@@ -612,7 +616,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Rmm_free(JNIEnv *env, jclass clazz, j
   CATCH_STD(env, )
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Rmm_freeDeviceBuffer(JNIEnv *env, jclass clazz,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Rmm_freeDeviceBuffer(JNIEnv *env, jclass clazz,
                                                                 jlong ptr) {
   try {
     cudf::jni::auto_set_device(env);
@@ -622,7 +626,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Rmm_freeDeviceBuffer(JNIEnv *env, jcl
   CATCH_STD(env, );
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Rmm_setEventHandlerInternal(
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Rmm_setEventHandlerInternal(
     JNIEnv *env, jclass, jobject handler_obj, jlongArray jalloc_thresholds,
     jlongArray jdealloc_thresholds, jboolean enable_debug) {
   try {
@@ -632,7 +636,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Rmm_setEventHandlerInternal(
   CATCH_STD(env, )
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Rmm_allocCudaInternal(JNIEnv *env, jclass clazz,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Rmm_allocCudaInternal(JNIEnv *env, jclass clazz,
                                                                   jlong size, jlong stream) {
   try {
     cudf::jni::auto_set_device(env);
@@ -643,7 +647,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Rmm_allocCudaInternal(JNIEnv *env, j
   CATCH_STD(env, 0)
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Rmm_freeCuda(JNIEnv *env, jclass clazz, jlong ptr,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Rmm_freeCuda(JNIEnv *env, jclass clazz, jlong ptr,
                                                         jlong size, jlong stream) {
   try {
     cudf::jni::auto_set_device(env);

@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -59,7 +63,8 @@ struct bounds_checker {
   size_type begin;
   size_type end;
 
-  __device__ bounds_checker(size_type begin_, size_type end_) : begin{begin_}, end{end_} {}
+  // no use class.
+  bounds_checker(size_type begin_, size_type end_) : begin{begin_}, end{end_} {}
 
   __device__ bool operator()(map_type const index) { return ((index >= begin) && (index < end)); }
 };

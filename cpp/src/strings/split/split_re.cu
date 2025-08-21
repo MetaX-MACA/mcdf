@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -174,7 +178,11 @@ struct tokens_transform_fn {
   offset_type const* d_token_offsets;
   size_type const column_index;
 
+#ifdef issue_12127
+  __host__ __device__ string_index_pair operator()(size_type idx) const
+#else
   __device__ string_index_pair operator()(size_type idx) const
+#endif
   {
     auto const offset      = d_token_offsets[idx];
     auto const token_count = d_token_offsets[idx + 1] - offset;

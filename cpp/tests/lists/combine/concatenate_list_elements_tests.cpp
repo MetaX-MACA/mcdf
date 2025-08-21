@@ -37,6 +37,21 @@ auto build_lists_col(T& list, Ts&... lists)
   return T(std::initializer_list<T>{std::move(list), std::move(lists)...});
 }
 
+// build a list of empty list.
+template<class T>
+auto build_empty_list_list(){
+  cudf::test::lists_column_wrapper<T> list{{1, 2}, {}, {3, 4}};
+  auto sliced = cudf::slice(list, {1, 2}).front();
+  auto result = std::make_unique<cudf::column>(sliced);
+  return cudf::test::lists_column_wrapper<T>(true,1, std::move(result));
+}
+
+template<class T>
+auto check_size_andNULL_count(cudf::test::lists_column_wrapper<T> col ){
+    auto check = cudf::lists_column_view(col).child();  // Rows, which are lists.
+
+  check  = cudf::lists_column_view(check).child();  // The last level entries what we need to check.
+}
 }  // namespace
 
 struct ConcatenateListElementsTest : public cudf::test::BaseFixture {
@@ -84,17 +99,29 @@ TYPED_TEST(ConcatenateListElementsTypedTest, SimpleInputNestedManyLevelsNoNull)
   using ListsCol = cudf::test::lists_column_wrapper<TypeParam>;
 
   auto row00 = ListsCol{{1, 2}, {3}, {4, 5, 6}};
+#ifdef MGPU_BUILD
+  auto row01 = build_empty_list_list<TypeParam>();
+#else
   auto row01 = ListsCol{ListsCol{}};
+#endif
   auto row02 = ListsCol{{7, 8}, {9, 10}};
   auto row0  = build_lists_col(row00, row01, row02);
 
   auto row10 = ListsCol{{1, 2}, {3}, {4, 5, 6}};
+#ifdef MGPU_BUILD
+  auto row11 = build_empty_list_list<TypeParam>();
+#else
   auto row11 = ListsCol{ListsCol{}};
+#endif
   auto row12 = ListsCol{{7, 8}, {9, 10}};
   auto row1  = build_lists_col(row10, row11, row12);
 
   auto row20 = ListsCol{{1, 2}, {3}, {4, 5, 6}};
+#ifdef MGPU_BUILD
+  auto row21 = build_empty_list_list<TypeParam>();
+#else
   auto row21 = ListsCol{ListsCol{}};
+#endif
   auto row22 = ListsCol{{7, 8}, {9, 10}};
   auto row2  = build_lists_col(row20, row21, row22);
 
@@ -183,17 +210,29 @@ TYPED_TEST(ConcatenateListElementsTypedTest, SimpleInputNestedManyLevelsWithNull
   using ListsCol = cudf::test::lists_column_wrapper<TypeParam>;
 
   auto row00 = ListsCol{{1, 2}, {3}, {4, 5, 6}};
+#ifdef MGPU_BUILD
+  auto row01 = build_empty_list_list<TypeParam>(); /*NULL*/
+#else
   auto row01 = ListsCol{ListsCol{}}; /*NULL*/
+#endif
   auto row02 = ListsCol{{7, 8}, {9, 10}};
   auto row0  = ListsCol{{std::move(row00), std::move(row01), std::move(row02)}, null_at(1)};
 
   auto row10 = ListsCol{{{1, 2}, {3}, {4, 5, 6} /*NULL*/}, null_at(2)};
+#ifdef MGPU_BUILD
+  auto row11 = build_empty_list_list<TypeParam>();
+#else
   auto row11 = ListsCol{ListsCol{}};
+#endif
   auto row12 = ListsCol{{7, 8}, {9, 10}};
   auto row1  = build_lists_col(row10, row11, row12);
 
   auto row20 = ListsCol{{1, 2}, {3}, {4, 5, 6}};
+#ifdef MGPU_BUILD
+  auto row21 = build_empty_list_list<TypeParam>();
+#else
   auto row21 = ListsCol{ListsCol{}};
+#endif
   auto row22 = ListsCol{ListsCol{{null, 8}, null_at(0)}, {9, 10}};
   auto row2  = build_lists_col(row20, row21, row22);
 
@@ -345,8 +384,19 @@ TYPED_TEST(ConcatenateListElementsTypedTest, SlicedColumnsInputWithNulls)
                        ListsCol{},
                        ListsCol{{7, null}, null_at(1)}};
   auto row2 = ListsCol{ListsCol{7, 7, 7}, ListsCol{{7, 8, null, 0}, null_at(2)}, ListsCol{1}};
+#ifdef MGPU_BUILD
+    ListsCol col_tmp{{9, 10,11}, {},{2,34}};
+  auto sliced = cudf::slice(col_tmp, {0, 2}).front();
+  auto result = std::make_unique<cudf::column>(sliced);
+  auto row3 = ListsCol(true, 1,std::move(result));
+#else
   auto row3 = ListsCol{ListsCol{9, 10, 11}};
+#endif
+#ifdef MGPU_BUILD
+  auto row4 = build_empty_list_list<TypeParam>();
+#else
   auto row4 = ListsCol{ListsCol{}};
+#endif
   auto row5 = ListsCol{ListsCol{{12, null, 14, 15}, null_at(1)}, ListsCol{16}, ListsCol{17}};
   auto const col_original = build_lists_col(row0, row1, row2, row3, row4, row5);
 

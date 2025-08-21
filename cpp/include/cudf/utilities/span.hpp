@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -58,7 +62,12 @@ class span_base {
 
   static constexpr std::size_t extent = Extent;  ///< The extent of the span
 
+#ifdef MGPU_BUILD
+//  issue-12384 error: initialization is not supported for __shared__ variables.
+  constexpr span_base() noexcept  = default;
+#else
   constexpr span_base() noexcept {}
+#endif
   /**
    * @brief Constructs a span from a pointer and a size.
    *
@@ -179,8 +188,14 @@ class span_base {
   }
 
  private:
+#ifdef MGPU_BUILD
+//  issue-12384 error: initialization is not supported for __shared__ variables.
+  pointer _data;
+  size_type _size;
+#else
   pointer _data{nullptr};
   size_type _size{0};
+#endif
 };
 
 }  // namespace detail
@@ -286,7 +301,12 @@ struct device_span : public cudf::detail::span_base<T, Extent, device_span<T, Ex
   using base = cudf::detail::span_base<T, Extent, device_span<T, Extent>>;  ///< Base type
   using base::base;
 
+#ifdef MGPU_BUILD
+//  issue-12384 error: initialization is not supported for __shared__ variables.
+  constexpr device_span() noexcept =default; // required to compile on centos
+#else
   constexpr device_span() noexcept : base() {}  // required to compile on centos
+#endif
 
   /// Constructor from container
   /// @param in The container to construct the span from

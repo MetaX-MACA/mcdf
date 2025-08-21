@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -35,7 +39,12 @@ namespace cudf {
 namespace groupby {
 namespace detail {
 namespace sort {
+#ifdef MGPU_BUILD
+// define struct bug use class to decl is not good. -Werror,-Wmismatched-tags
+struct sort_groupby_helper;
+#else
 class sort_groupby_helper;
+#endif
 
 }  // namespace sort
 }  // namespace detail
@@ -121,7 +130,7 @@ class groupby {
    * ascending. Ignored if `keys_are_sorted == false`.
    * @param null_precedence If `keys_are_sorted == YES`, indicates the ordering
    * of null values in each column. Else, ignored. If empty, assumes all columns
-   * use `null_order::BEFORE`. Ignored if `keys_are_sorted == false`.
+   * use `null_order::AFTER`. Ignored if `keys_are_sorted == false`.
    */
   explicit groupby(table_view const& keys,
                    null_policy null_handling                      = null_policy::EXCLUDE,

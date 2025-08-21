@@ -1,4 +1,6 @@
-# Copyright (c) 2020-2022, NVIDIA CORPORATION.
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
+# Copyright (c) 2020-2023, NVIDIA CORPORATION.
 
 import functools
 import hashlib
@@ -9,9 +11,9 @@ from functools import partial
 from typing import FrozenSet, Set, Union
 
 import numpy as np
-from nvtx import annotate
+# from nvtx import annotate
 
-import rmm
+import rmmx
 
 import cudf
 import cudf.api.types
@@ -214,18 +216,19 @@ def set_allocator(
         Enable logging (default ``False``).
         Enabling this option will introduce performance overhead.
     """
+    # TODO: Remove this in 23.04 to give users some time to switch.
     warnings.warn(
         "The cudf.set_allocator function is deprecated and will be removed in "
-        "a future release. Please use rmm.reinitialize "
-        "(https://docs.rapids.ai/api/rmm/stable/api.html#rmm.reinitialize) "
+        "a future release. Please use rmmx.reinitialize "
+        "(https://docs.rapids.ai/api/rmm/stable/api.html#rmmx.reinitialize) "
         'instead. Note that `cudf.set_allocator(allocator="managed")` is '
-        "equivalent to `rmm.reinitialize(managed_memory=True)`.",
+        "equivalent to `rmmx.reinitialize(managed_memory=True)`.",
         FutureWarning,
     )
 
     use_managed_memory = allocator == "managed"
 
-    rmm.reinitialize(
+    rmmx.reinitialize(
         pool_allocator=pool,
         managed_memory=use_managed_memory,
         initial_pool_size=initial_pool_size,
@@ -278,6 +281,12 @@ class GetAttrGetItemMixin:
 
 class NotIterable:
     def __iter__(self):
+        """
+        Iteration is unsupported.
+
+        See :ref:`iteration <pandas-comparison/iteration>` for more
+        information.
+        """
         raise TypeError(
             f"{self.__class__.__name__} object is not iterable. "
             f"Consider using `.to_arrow()`, `.to_pandas()` or `.values_host` "
@@ -291,7 +300,7 @@ def pa_mask_buffer_to_mask(mask_buf, size):
     """
     mask_size = cudf._lib.null_mask.bitmask_allocation_size_bytes(size)
     if mask_buf.size < mask_size:
-        dbuf = rmm.DeviceBuffer(size=mask_size)
+        dbuf = rmmx.DeviceBuffer(size=mask_size)
         dbuf.copy_from_host(np.asarray(mask_buf).view("u1"))
         return as_buffer(dbuf)
     return as_buffer(mask_buf)
@@ -377,11 +386,12 @@ def _get_color_for_nvtx(name):
 
 def _cudf_nvtx_annotate(func, domain="cudf_python"):
     """Decorator for applying nvtx annotations to methods in cudf."""
-    return annotate(
-        message=func.__qualname__,
-        color=_get_color_for_nvtx(func.__qualname__),
-        domain=domain,
-    )(func)
+    # return annotate(
+    #     message=func.__qualname__,
+    #     color=_get_color_for_nvtx(func.__qualname__),
+    #     domain=domain,
+    # )(func)
+    return func # no nvtx on mgpu now
 
 
 _dask_cudf_nvtx_annotate = partial(

@@ -286,7 +286,12 @@ using ListTypes = cudf::test::Types<list_view>;
  * ```
  */
 using FixedPointTypes =
+#ifdef MGPU_BUILD
+//  issue-12826 128 bit support is not ok. remove decimal 128 now.
+  cudf::test::Types<numeric::decimal32, numeric::decimal64>;
+#else
   cudf::test::Types<numeric::decimal32, numeric::decimal64, numeric::decimal128>;
+#endif
 
 /**
  * @brief Provides a list of all fixed-width element types for use in GTest

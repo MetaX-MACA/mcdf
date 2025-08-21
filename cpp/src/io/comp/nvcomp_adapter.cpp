@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2022-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,12 +18,15 @@
  * limitations under the License.
  */
 #include "nvcomp_adapter.hpp"
+#ifdef ENABLE_NVCOMP
 #include "nvcomp_adapter.cuh"
-
+#endif
 #include <cudf/utilities/error.hpp>
 #include <io/utilities/config_utils.hpp>
 
+#ifdef ENABLE_NVCOMP
 #include <nvcomp/snappy.h>
+#endif
 
 #define NVCOMP_DEFLATE_HEADER <nvcomp/deflate.h>
 #if __has_include(NVCOMP_DEFLATE_HEADER)
@@ -37,8 +44,10 @@
 
 #define NVCOMP_HAS_DEFLATE(MAJOR, MINOR, PATCH) (MAJOR > 2 or (MAJOR == 2 and MINOR >= 5))
 
-#define NVCOMP_HAS_TEMPSIZE_EX(MAJOR, MINOR, PATCH) \
+#define NVCOMP_HAS_DECOMP_TEMPSIZE_EX(MAJOR, MINOR, PATCH) \
   (MAJOR > 2 or (MAJOR == 2 and MINOR > 3) or (MAJOR == 2 and MINOR == 3 and PATCH >= 1))
+
+#define NVCOMP_HAS_COMP_TEMPSIZE_EX(MAJOR, MINOR, PATCH) (MAJOR > 2 or (MAJOR == 2 and MINOR >= 6))
 
 // ZSTD is stable for nvcomp 2.3.2 or newer
 #define NVCOMP_ZSTD_DECOMP_IS_STABLE(MAJOR, MINOR, PATCH) \
@@ -51,12 +60,13 @@
 
 namespace cudf::io::nvcomp {
 
+#ifdef ENABLE_NVCOMP
 // Dispatcher for nvcompBatched<format>DecompressGetTempSizeEx
 template <typename... Args>
 std::optional<nvcompStatus_t> batched_decompress_get_temp_size_ex(compression_type compression,
                                                                   Args&&... args)
 {
-#if NVCOMP_HAS_TEMPSIZE_EX(NVCOMP_MAJOR_VERSION, NVCOMP_MINOR_VERSION, NVCOMP_PATCH_VERSION)
+#if NVCOMP_HAS_DECOMP_TEMPSIZE_EX(NVCOMP_MAJOR_VERSION, NVCOMP_MINOR_VERSION, NVCOMP_PATCH_VERSION)
   switch (compression) {
     case compression_type::SNAPPY:
       return nvcompBatchedSnappyDecompressGetTempSizeEx(std::forward<Args>(args)...);
@@ -178,10 +188,10 @@ void batched_decompress(compression_type compression,
   update_compression_results(nvcomp_statuses, actual_uncompressed_data_sizes, results, stream);
 }
 
-// Dispatcher for nvcompBatched<format>CompressGetTempSize
-auto batched_compress_temp_size(compression_type compression,
-                                size_t batch_size,
-                                size_t max_uncompressed_chunk_bytes)
+// Wrapper for nvcompBatched<format>CompressGetTempSize
+auto batched_compress_get_temp_size(compression_type compression,
+                                    size_t batch_size,
+                                    size_t max_uncompressed_chunk_bytes)
 {
   size_t temp_size             = 0;
   nvcompStatus_t nvcomp_status = nvcompStatus_t::nvcompSuccess;
@@ -216,45 +226,102 @@ auto batched_compress_temp_size(compression_type compression,
   return temp_size;
 }
 
-size_t compress_max_output_chunk_size(compression_type compression,
-                                      uint32_t max_uncompressed_chunk_bytes)
+#if NVCOMP_HAS_COMP_TEMPSIZE_EX(NVCOMP_MAJOR_VERSION, NVCOMP_MINOR_VERSION, NVCOMP_PATCH_VERSION)
+// Wrapper for nvcompBatched<format>CompressGetTempSizeEx
+auto batched_compress_get_temp_size_ex(compression_type compression,
+                                       size_t batch_size,
+                                       size_t max_uncompressed_chunk_bytes,
+                                       size_t max_total_uncompressed_bytes)
 {
-  auto const capped_uncomp_bytes = std::min<size_t>(
-    compress_max_allowed_chunk_size(compression).value_or(max_uncompressed_chunk_bytes),
-    max_uncompressed_chunk_bytes);
-
-  size_t max_comp_chunk_size = 0;
-  nvcompStatus_t status      = nvcompStatus_t::nvcompSuccess;
+  size_t temp_size             = 0;
+  nvcompStatus_t nvcomp_status = nvcompStatus_t::nvcompSuccess;
   switch (compression) {
     case compression_type::SNAPPY:
-      status = nvcompBatchedSnappyCompressGetMaxOutputChunkSize(
-        capped_uncomp_bytes, nvcompBatchedSnappyDefaultOpts, &max_comp_chunk_size);
+      nvcomp_status = nvcompBatchedSnappyCompressGetTempSizeEx(batch_size,
+                                                               max_uncompressed_chunk_bytes,
+                                                               nvcompBatchedSnappyDefaultOpts,
+                                                               &temp_size,
+                                                               max_total_uncompressed_bytes);
       break;
     case compression_type::DEFLATE:
-#if NVCOMP_HAS_DEFLATE(NVCOMP_MAJOR_VERSION, NVCOMP_MINOR_VERSION, NVCOMP_PATCH_VERSION)
-      status = nvcompBatchedDeflateCompressGetMaxOutputChunkSize(
-        capped_uncomp_bytes, nvcompBatchedDeflateDefaultOpts, &max_comp_chunk_size);
+      nvcomp_status = nvcompBatchedDeflateCompressGetTempSizeEx(batch_size,
+                                                                max_uncompressed_chunk_bytes,
+                                                                nvcompBatchedDeflateDefaultOpts,
+                                                                &temp_size,
+                                                                max_total_uncompressed_bytes);
       break;
-#else
-      CUDF_FAIL("Compression error: " +
-                nvcomp::is_compression_disabled(nvcomp::compression_type::DEFLATE).value());
-#endif
     case compression_type::ZSTD:
-#if NVCOMP_HAS_ZSTD_COMP(NVCOMP_MAJOR_VERSION, NVCOMP_MINOR_VERSION, NVCOMP_PATCH_VERSION)
-      status = nvcompBatchedZstdCompressGetMaxOutputChunkSize(
-        capped_uncomp_bytes, nvcompBatchedZstdDefaultOpts, &max_comp_chunk_size);
+      nvcomp_status = nvcompBatchedZstdCompressGetTempSizeEx(batch_size,
+                                                             max_uncompressed_chunk_bytes,
+                                                             nvcompBatchedZstdDefaultOpts,
+                                                             &temp_size,
+                                                             max_total_uncompressed_bytes);
       break;
-#else
-      CUDF_FAIL("Compression error: " +
-                nvcomp::is_compression_disabled(nvcomp::compression_type::ZSTD).value());
-#endif
     default: CUDF_FAIL("Unsupported compression type");
   }
 
-  CUDF_EXPECTS(status == nvcompStatus_t::nvcompSuccess,
-               "failed to get max uncompressed chunk size");
-  return max_comp_chunk_size;
+  CUDF_EXPECTS(nvcomp_status == nvcompStatus_t::nvcompSuccess,
+               "Unable to get scratch size for compression");
+  return temp_size;
 }
+#endif
+
+size_t batched_compress_temp_size(compression_type compression,
+                                  size_t num_chunks,
+                                  size_t max_uncomp_chunk_size,
+                                  size_t max_total_uncomp_size)
+{
+#if NVCOMP_HAS_COMP_TEMPSIZE_EX(NVCOMP_MAJOR_VERSION, NVCOMP_MINOR_VERSION, NVCOMP_PATCH_VERSION)
+  try {
+    return batched_compress_get_temp_size_ex(
+      compression, num_chunks, max_uncomp_chunk_size, max_total_uncomp_size);
+  } catch (...) {
+    // Ignore errors in the expanded version; fall back to the old API in case of failure
+  }
+#endif
+
+  return batched_compress_get_temp_size(compression, num_chunks, max_uncomp_chunk_size);
+}
+
+// size_t compress_max_output_chunk_size(compression_type compression,
+//                                       uint32_t max_uncompressed_chunk_bytes)
+// {
+//   auto const capped_uncomp_bytes = std::min<size_t>(
+//     compress_max_allowed_chunk_size(compression).value_or(max_uncompressed_chunk_bytes),
+//     max_uncompressed_chunk_bytes);
+
+//   size_t max_comp_chunk_size = 0;
+//   nvcompStatus_t status      = nvcompStatus_t::nvcompSuccess;
+//   switch (compression) {
+//     case compression_type::SNAPPY:
+//       status = nvcompBatchedSnappyCompressGetMaxOutputChunkSize(
+//         capped_uncomp_bytes, nvcompBatchedSnappyDefaultOpts, &max_comp_chunk_size);
+//       break;
+//     case compression_type::DEFLATE:
+// #if NVCOMP_HAS_DEFLATE(NVCOMP_MAJOR_VERSION, NVCOMP_MINOR_VERSION, NVCOMP_PATCH_VERSION)
+//       status = nvcompBatchedDeflateCompressGetMaxOutputChunkSize(
+//         capped_uncomp_bytes, nvcompBatchedDeflateDefaultOpts, &max_comp_chunk_size);
+//       break;
+// #else
+//       CUDF_FAIL("Compression error: " +
+//                 nvcomp::is_compression_disabled(nvcomp::compression_type::DEFLATE).value());
+// #endif
+//     case compression_type::ZSTD:
+// #if NVCOMP_HAS_ZSTD_COMP(NVCOMP_MAJOR_VERSION, NVCOMP_MINOR_VERSION, NVCOMP_PATCH_VERSION)
+//       status = nvcompBatchedZstdCompressGetMaxOutputChunkSize(
+//         capped_uncomp_bytes, nvcompBatchedZstdDefaultOpts, &max_comp_chunk_size);
+//       break;
+// #else
+//       CUDF_FAIL("Compression error: " +
+//                 nvcomp::is_compression_disabled(nvcomp::compression_type::ZSTD).value());
+// #endif
+//     default: CUDF_FAIL("Unsupported compression type");
+//   }
+
+//   CUDF_EXPECTS(status == nvcompStatus_t::nvcompSuccess,
+//                "failed to get max uncompressed chunk size");
+//   return max_comp_chunk_size;
+// }
 
 // Dispatcher for nvcompBatched<format>CompressAsync
 static void batched_compress_async(compression_type compression,
@@ -336,10 +403,15 @@ void batched_compress(compression_type compression,
 
   auto nvcomp_args = create_batched_nvcomp_args(inputs, outputs, stream);
 
-  auto const max_uncomp_chunk_size = skip_unsupported_inputs(
+  skip_unsupported_inputs(
     nvcomp_args.input_data_sizes, results, compress_max_allowed_chunk_size(compression), stream);
 
-  auto const temp_size = batched_compress_temp_size(compression, num_chunks, max_uncomp_chunk_size);
+  auto const [max_uncomp_chunk_size, total_uncomp_size] =
+    max_chunk_and_total_input_size(nvcomp_args.input_data_sizes, stream);
+
+  auto const temp_size =
+    batched_compress_temp_size(compression, num_chunks, max_uncomp_chunk_size, total_uncomp_size);
+
   rmm::device_buffer scratch(temp_size, stream);
   CUDF_EXPECTS(is_aligned(scratch.data(), 8), "Compression failed, misaligned scratch buffer");
 
@@ -499,5 +571,116 @@ std::optional<size_t> compress_max_allowed_chunk_size(compression_type compressi
     default: return std::nullopt;
   }
 }
+
+#else
+
+void batched_decompress(compression_type compression,
+                        device_span<device_span<uint8_t const> const> inputs,
+                        device_span<device_span<uint8_t> const> outputs,
+                        device_span<compression_result> results,
+                        size_t max_uncomp_chunk_size,
+                        size_t max_total_uncomp_size,
+                        rmm::cuda_stream_view stream)
+{
+  return;
+}
+
+// size_t compress_max_output_chunk_size(compression_type compression,
+//                                       uint32_t max_uncompressed_chunk_bytes)
+// {
+//   CUDF_FAIL("failed to get max uncompressed chunk size");
+//   return 0;
+// }
+
+size_t compress_max_output_chunk_size(compression_type compression,
+                                      uint32_t max_uncompressed_chunk_bytes)
+{
+  size_t max_comp_chunk_size = 0;
+  switch (compression) {
+    case compression_type::SNAPPY:
+      max_comp_chunk_size = max_uncompressed_chunk_bytes + 32 + max_uncompressed_chunk_bytes / 6;
+      break;
+    case compression_type::DEFLATE:
+    case compression_type::ZSTD:
+    default: CUDF_FAIL("Unsupported compression type");
+  }
+
+  // CUDF_EXPECTS(status == nvcompStatus_t::nvcompSuccess,
+  //              "failed to get max uncompressed chunk size");
+  return max_comp_chunk_size;
+}
+
+bool is_aligned(void const* ptr, std::uintptr_t alignment) noexcept
+{
+  return (reinterpret_cast<std::uintptr_t>(ptr) % alignment) == 0;
+}
+
+void batched_compress(compression_type compression,
+                      device_span<device_span<uint8_t const> const> inputs,
+                      device_span<device_span<uint8_t> const> outputs,
+                      device_span<compression_result> results,
+                      rmm::cuda_stream_view stream)
+{
+  return;
+}
+
+feature_status_parameters::feature_status_parameters()
+  : lib_major_version{0},
+    lib_minor_version{0},
+    lib_patch_version{0},
+    are_all_integrations_enabled{detail::nvcomp_integration::is_all_enabled()},
+    are_stable_integrations_enabled{detail::nvcomp_integration::is_stable_enabled()}
+{
+  int device;
+  CUDF_CUDA_TRY(cudaGetDevice(&device));
+  CUDF_CUDA_TRY(
+    cudaDeviceGetAttribute(&compute_capability_major, cudaDevAttrComputeCapabilityMajor, device));
+}
+
+std::optional<std::string> is_compression_disabled(compression_type compression,
+                                                   feature_status_parameters params)
+{
+  return "nv compress is not supported yet!";
+}
+
+std::optional<std::string> is_decompression_disabled(compression_type compression,
+                                                     feature_status_parameters params)
+{
+  return "nv compress is not supported yet!";
+}
+
+size_t compress_input_alignment_bits(compression_type compression)
+{
+  switch (compression) {
+    case compression_type::DEFLATE: return 0;
+    case compression_type::SNAPPY: return 0;
+    case compression_type::ZSTD: return 2;
+    default: CUDF_FAIL("Unsupported compression type");
+  }
+}
+
+size_t compress_output_alignment_bits(compression_type compression)
+{
+  switch (compression) {
+    case compression_type::DEFLATE: return 3;
+    case compression_type::SNAPPY: return 0;
+    case compression_type::ZSTD: return 0;
+    default: CUDF_FAIL("Unsupported compression type");
+  }
+}
+
+std::optional<size_t> compress_max_allowed_chunk_size(compression_type compression)
+{
+  switch (compression) {
+    case compression_type::DEFLATE: return 64 * 1024;
+    case compression_type::SNAPPY: return std::nullopt;
+    case compression_type::ZSTD:
+      CUDF_FAIL("Compression error: " +
+                nvcomp::is_compression_disabled(nvcomp::compression_type::ZSTD).value());
+
+    default: return std::nullopt;
+  }
+}
+#endif
 
 }  // namespace cudf::io::nvcomp

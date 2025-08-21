@@ -1490,6 +1490,26 @@ class lists_column_wrapper : public detail::column_wrapper {
       valid ? rmm::device_buffer{} : cudf::create_null_mask(1, cudf::mask_state::ALL_NULL));
   }
 
+  // this fun is only for list for empty list. in mgpucc typed_test. it will not work for LCW{LCW{}}. so build it mannually.
+  lists_column_wrapper(bool is_empty, int dep, std::unique_ptr<cudf::column>&& col){
+    if(is_empty){
+      depth = dep;
+      wrapped = std::move(col);
+    }else{
+      // assert fail. 
+      // wrapped = std::move(col);
+
+    }
+  }
+
+  lists_column_wrapper(size_type beg, size_type end, int dep, lists_column_wrapper&& tmp){
+    // cudf::test::lists_column_wrapper<T> list{{beg, end}, {}, {3, 4}};
+    auto sliced = cudf::slice(tmp, {beg, end}).front();
+    auto result = std::make_unique<cudf::column>(sliced);
+    depth = dep;
+    wrapped = std::move(result);
+  }
+
  private:
   /**
    * @brief Construct a list column from constituent parts.

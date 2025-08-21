@@ -1,4 +1,6 @@
-# Copyright (c) 2019-2022, NVIDIA CORPORATION.
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
+# Copyright (c) 2019-2023, NVIDIA CORPORATION.
 
 from functools import partial
 
@@ -49,7 +51,7 @@ def read_json(url_path, engine="auto", **kwargs):
 
     Load nested JSON data
 
-    >>> read_json('myfile.json', engine='cudf_experimental')  # doctest: +SKIP
+    >>> read_json('myfile.json')  # doctest: +SKIP
 
     See Also
     --------

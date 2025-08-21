@@ -1,10 +1,9 @@
-# Copyright (c) 2020-2021, NVIDIA CORPORATION.
+# Copyright (c) 2020-2022, NVIDIA CORPORATION.
 import os
 
 import cupy
 import numpy as np
 import pytest
-from transformers import BertTokenizer
 
 import cudf
 from cudf.core.subword_tokenizer import SubwordTokenizer
@@ -32,6 +31,7 @@ def assert_equal_tokenization_outputs(hf_output, cudf_output):
 @pytest.mark.parametrize("stride", [0, 15, 30])
 @pytest.mark.parametrize("add_special_tokens", [True, False])
 @pytest.mark.parametrize("do_lower_case", [True, False])
+#@pytest.mark.maca_failed
 def test_subword_tokenize(
     seq_len, stride, add_special_tokens, do_lower_case, datadir
 ):
@@ -42,7 +42,9 @@ def test_subword_tokenize(
 
     vocab_dir = os.path.join(datadir, "bert_base_cased_sampled")
 
-    hf_tokenizer = BertTokenizer.from_pretrained(
+    transformers = pytest.importorskip("transformers")
+
+    hf_tokenizer = transformers.BertTokenizer.from_pretrained(
         vocab_dir, do_lower_case=do_lower_case
     )
 

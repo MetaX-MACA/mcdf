@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -91,7 +95,12 @@ struct null_replaced_value_accessor : value_accessor<SourceType> {
   {
   }
 
+#ifdef MGPU_BUILD
+//  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ TargetType operator()(size_type i) const
+#else
   __device__ TargetType operator()(size_type i) const
+#endif
   {
     return has_nulls && super_t::col.is_null_nocheck(i)
              ? init

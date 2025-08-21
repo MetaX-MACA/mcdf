@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -171,7 +175,12 @@ __global__ void conditional_join(table_device_view left_table,
 
   cudf::size_type outer_row_index = threadIdx.x + blockIdx.x * block_size;
 
+#ifdef MGPU_BUILD
+  //ConditionalInnerJoinTest/0.TestCompareRandomToHashNulls
+  cudf::bitmask_type const activemask = __ballot_sync(0xffff'ffff'ffff'ffffull, outer_row_index < outer_num_rows);
+#else
   unsigned int const activemask = __ballot_sync(0xffff'ffffu, outer_row_index < outer_num_rows);
+#endif
 
   auto evaluator = cudf::ast::detail::expression_evaluator<has_nulls>(
     left_table, right_table, device_expression_data);

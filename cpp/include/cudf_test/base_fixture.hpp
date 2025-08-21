@@ -26,6 +26,8 @@
 #include <cudf_test/file_utilities.hpp>
 #include <cudf_test/stream_checking_resource_adapter.hpp>
 
+// issue-20066 workaround
+#undef cuda_memory_resource
 #include <rmm/cuda_stream_view.hpp>
 #include <rmm/mr/device/arena_memory_resource.hpp>
 #include <rmm/mr/device/binning_memory_resource.hpp>

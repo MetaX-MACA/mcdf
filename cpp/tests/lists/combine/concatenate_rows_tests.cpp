@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021-2022, NVIDIA CORPORATION.
+ * Copyright (c) 2021-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -468,7 +468,14 @@ TEST_F(ListConcatenateRowsTest, StringsColumnsWithEmptyListTest)
 {
   auto const col1 = StrListsCol{{"1", "2", "3", "4"}}.release();
   auto const col2 = StrListsCol{{"a", "b", "c"}}.release();
+#ifdef MGPU_BUILD
+  StrListsCol list{{"as"}, {}};
+  auto sliced = cudf::slice(list, {1, 2}).front();
+  auto result = std::make_unique<cudf::column>(sliced);
+  auto const col3 = StrListsCol(true,1, std::move(result)).release();
+#else
   auto const col3 = StrListsCol{StrListsCol{}}.release();
+#endif
   auto const col4 = StrListsCol{{"x", "y", "" /*NULL*/, "z"}, null_at(2)}.release();
   auto const col5 = StrListsCol{{StrListsCol{}}, null_at(0)}.release();
   auto const expected =
@@ -814,17 +821,16 @@ TEST_F(ListConcatenateRowsNestedTypesTest, StructWithNulls)
 
     // expected
     cudf::test::fixed_width_column_wrapper<int> se_0{
-      {10, 11, 12, 13, 2, 3, 4, 14, 15, 16, 5, 17, 18, 19, 20, 21, 22, 23, 24, 6, 7},
-      nulls_at({18})};
+      {10, 11, 12, 13, 2, 3, 4, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 6, 7}, nulls_at({17})};
     cudf::test::strings_column_wrapper se_1{
-      {"arg",    "mno",     "ampere", "gpu",   "bananas", "",      "",    "",    "hhh", "warp", "g",
+      {"arg",    "mno",     "ampere", "gpu",   "bananas", "",      "",    "",    "hhh", "warp",
        "donuts", "parking", "",       "apply", "twelve",  "mouse", "bbb", "pom", "xyw", "ijk"},
       nulls_at({5, 6})};
     std::vector<std::unique_ptr<cudf::column>> se_children;
     se_children.push_back(se_0.release());
     se_children.push_back(se_1.release());
     cudf::test::structs_column_wrapper se(std::move(se_children));
-    cudf::test::fixed_width_column_wrapper<int> le_offsets{0, 0, 4, 10, 19, 21};
+    cudf::test::fixed_width_column_wrapper<int> le_offsets{0, 0, 4, 10, 18, 20};
     auto const le_size = static_cast<cudf::column_view>(le_offsets).size() - 1;
     std::vector<bool> le_validity{false, true, true, true, true};
     auto expected = cudf::make_lists_column(
@@ -887,7 +893,7 @@ TEST_F(ListConcatenateRowsNestedTypesTest, StructWithNullsSliced)
     l0_size,
     l0_offsets.release(),
     s0.release(),
-    2,
+    3,
     cudf::test::detail::make_null_mask(l0_validity.begin(), l0_validity.end()));
   auto l0 = cudf::split(*l0_unsliced, {2})[1];
 
@@ -920,7 +926,7 @@ TEST_F(ListConcatenateRowsNestedTypesTest, StructWithNullsSliced)
     l1_size,
     l1_offsets.release(),
     s1.release(),
-    1,
+    2,
     cudf::test::detail::make_null_mask(l1_validity.begin(), l1_validity.end()));
   auto l1 = cudf::split(*l1_unsliced, {2})[1];
 
@@ -931,16 +937,15 @@ TEST_F(ListConcatenateRowsNestedTypesTest, StructWithNullsSliced)
     auto result = cudf::lists::concatenate_rows(t, cudf::lists::concatenate_null_policy::IGNORE);
 
     // expected
-    cudf::test::fixed_width_column_wrapper<int> se_0{{5, 17, 18, 19, 20, 21, 22, 23, 24, 6, 7},
-                                                     nulls_at({8})};
+    cudf::test::fixed_width_column_wrapper<int> se_0{{17, 18, 19, 20, 21, 22, 23, 24, 6, 7},
+                                                     nulls_at({7})};
     cudf::test::strings_column_wrapper se_1{
-      {"g", "donuts", "parking", "", "apply", "twelve", "mouse", "bbb", "pom", "xyw", "ijk"},
-      nulls_at({})};
+      {"donuts", "parking", "", "apply", "twelve", "mouse", "bbb", "pom", "xyw", "ijk"}};
     std::vector<std::unique_ptr<cudf::column>> se_children;
     se_children.push_back(se_0.release());
     se_children.push_back(se_1.release());
     cudf::test::structs_column_wrapper se(std::move(se_children));
-    cudf::test::fixed_width_column_wrapper<int> le_offsets{0, 0, 9, 11};
+    cudf::test::fixed_width_column_wrapper<int> le_offsets{0, 0, 8, 10};
     auto const le_size = static_cast<cudf::column_view>(le_offsets).size() - 1;
     std::vector<bool> le_validity{false, true, true};
     auto expected = cudf::make_lists_column(
@@ -962,7 +967,7 @@ TEST_F(ListConcatenateRowsNestedTypesTest, StructWithNullsSliced)
 
     // expected
     cudf::test::fixed_width_column_wrapper<int> se_0{{6, 7}, nulls_at({})};
-    cudf::test::strings_column_wrapper se_1{{"xyw", "ijk"}, nulls_at({})};
+    cudf::test::strings_column_wrapper se_1{"xyw", "ijk"};
     std::vector<std::unique_ptr<cudf::column>> se_children;
     se_children.push_back(se_0.release());
     se_children.push_back(se_1.release());

@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -62,6 +66,23 @@ constexpr CUDF_HOST_DEVICE inline std::size_t size_in_bits()
  * @{
  * @file
  */
+
+/**
+ * @brief funnelshift_r impl on bitmask(64bit)
+ *
+ * @param lo lowwer 64 bits of input
+ * @param hi higher 64 bits of input
+ * @param shift_bits bits that right shift
+ */
+CUDF_HOST_DEVICE inline bitmask_type bitmask_funnelshift_r(bitmask_type lo, bitmask_type hi, size_type shift_bits)
+{
+  if(shift_bits ==0){
+    return lo;
+  }else if(shift_bits == 64){
+    return hi;
+  }
+  return (lo >> shift_bits)|(hi <<(64-shift_bits));
+}
 
 /**
  * @brief Returns the index of the word containing the specified bit.

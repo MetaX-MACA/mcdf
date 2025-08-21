@@ -1,14 +1,17 @@
-# Copyright (c) 2022, NVIDIA CORPORATION.
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
+# Copyright (c) 2022-2023, NVIDIA CORPORATION.
 
 from functools import lru_cache
 
-from numba import types
-from numba.cuda.cudaimpl import lower as cuda_lower
+from numbax import types
+from numbax.cuda.cudaimpl import lower as cuda_lower
 
 from cudf.core.dtypes import dtype
 from cudf.core.udf import api, row_function, utils
 from cudf.utils.dtypes import STRING_TYPES
 
+# from . import groupby_lowering, groupby_typing, masked_lowering, masked_typing
 from . import masked_lowering, masked_typing
 
 _units = ["ns", "ms", "us", "s"]

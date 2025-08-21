@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -73,7 +77,12 @@ std::pair<std::unique_ptr<cudf::column>, thrust::device_vector<cudf::size_type>>
   auto input = create_random_column(dtype, row_count{column_size}, profile);
 
   auto offset_it = cudf::detail::make_counting_transform_iterator(
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+    0, [column_size, segment_length] __host__ __device__(auto i) {
+#else
     0, [column_size, segment_length] __device__(auto i) {
+#endif
       return column_size < i * segment_length ? column_size : i * segment_length;
     });
 

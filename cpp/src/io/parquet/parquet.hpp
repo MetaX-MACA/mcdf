@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2018-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -53,8 +57,14 @@ struct ListType {
 struct EnumType {
 };
 struct DecimalType {
+//  issue-12384 error: initialization is not supported for __shared__ variables.fixed point scale need init in this case
+#ifdef MGPU_BUILD
+  int32_t scale;
+  int32_t precision;
+#else
   int32_t scale     = 0;
   int32_t precision = 0;
+#endif
 };
 struct DateType {
 };
@@ -66,9 +76,15 @@ struct MicroSeconds {
 struct NanoSeconds {
 };
 using TimeUnit_isset = struct TimeUnit_isset {
+#ifdef MGPU_BUILD
+  bool MILLIS;
+  bool MICROS;
+  bool NANOS;
+#else
   bool MILLIS{false};
   bool MICROS{false};
   bool NANOS{false};
+#endif
 };
 
 struct TimeUnit {
@@ -79,16 +95,32 @@ struct TimeUnit {
 };
 
 struct TimeType {
+#ifdef MGPU_BUILD
+//  issue-12384 error: initialization is not supported for __shared__ variables.fixed point scale need init in this case
+  bool isAdjustedToUTC;
+#else
   bool isAdjustedToUTC = false;
+#endif
   TimeUnit unit;
 };
 struct TimestampType {
+#ifdef MGPU_BUILD
+//  issue-12384 error: initialization is not supported for __shared__ variables.fixed point scale need init in this case
+  bool isAdjustedToUTC;
+#else
   bool isAdjustedToUTC = false;
+#endif
   TimeUnit unit;
 };
 struct IntType {
+#ifdef MGPU_BUILD
+//  issue-12384 error: initialization is not supported for __shared__ variables.fixed point scale need init in this case
+  int8_t bitWidth;
+  bool isSigned;
+#else
   int8_t bitWidth = 0;
   bool isSigned   = false;
+#endif
 };
 struct NullType {
 };
@@ -99,6 +131,21 @@ struct BsonType {
 
 // thrift generated code simplified.
 using LogicalType_isset = struct LogicalType_isset {
+#ifdef MGPU_BUILD
+//  issue-12384 error: initialization is not supported for __shared__ variables.fixed point scale need init in this case
+  bool STRING;
+  bool MAP;
+  bool LIST;
+  bool ENUM;
+  bool DECIMAL;
+  bool DATE;
+  bool TIME;
+  bool TIMESTAMP;
+  bool INTEGER;
+  bool UNKNOWN;
+  bool JSON;
+  bool BSON;
+#else
   bool STRING{false};
   bool MAP{false};
   bool LIST{false};
@@ -111,6 +158,7 @@ using LogicalType_isset = struct LogicalType_isset {
   bool UNKNOWN{false};
   bool JSON{false};
   bool BSON{false};
+#endif
 };
 
 struct LogicalType {

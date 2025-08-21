@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2018-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -78,7 +82,12 @@ class mutable_table_view;
  */
 
 using size_type         = int32_t;   ///< Row index type for columns and tables
+#ifdef MGPU_BUILD
+// issue-12493 mgpu use 64 per warp
+using bitmask_type      = unsigned long long;  ///< Bitmask type stored as 64-bit unsigned integer in MGPU
+#else
 using bitmask_type      = uint32_t;  ///< Bitmask type stored as 32-bit unsigned integer
+#endif
 using valid_type        = uint8_t;   ///< Valid type in host memory
 using offset_type       = int32_t;   ///< Offset type for column offsets
 using thread_index_type = int64_t;   ///< Thread index type in kernels
@@ -259,7 +268,12 @@ class data_type {
    *
    * @param id The type's identifier
    */
+#ifdef MGPU_BUILD
+//  issue-12384 error: initialization is not supported for __shared__ variables.fixed point scale need init in this case
+  explicit constexpr data_type(type_id id) : _id{id},_fixed_point_scale{} {}
+#else
   explicit constexpr data_type(type_id id) : _id{id} {}
+#endif
 
   /**
    * @brief Construct a new `data_type` object for `numeric::fixed_point`
@@ -287,11 +301,20 @@ class data_type {
   [[nodiscard]] constexpr int32_t scale() const noexcept { return _fixed_point_scale; }
 
  private:
+#ifdef MGPU_BUILD
+//  issue-12384 error: initialization is not supported for __shared__ variables.
+  type_id _id;
+
+  // Below is additional type specific metadata. Currently, only _fixed_point_scale is stored.
+
+  int32_t _fixed_point_scale;  // numeric::scale_type not available here, use int32_t
+#else
   type_id _id{type_id::EMPTY};
 
   // Below is additional type specific metadata. Currently, only _fixed_point_scale is stored.
 
   int32_t _fixed_point_scale{};  // numeric::scale_type not available here, use int32_t
+#endif
 };
 
 /**

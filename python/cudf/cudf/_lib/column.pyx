@@ -1,9 +1,11 @@
-# Copyright (c) 2020-2022, NVIDIA CORPORATION.
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
+# Copyright (c) 2020-2023, NVIDIA CORPORATION.
 
 import cupy as cp
 import numpy as np
 
-import rmm
+import rmmx
 
 import cudf
 import cudf._lib as libcudf
@@ -11,10 +13,8 @@ from cudf.api.types import is_categorical_dtype
 from cudf.core.buffer import (
     Buffer,
     SpillableBuffer,
-    SpillLock,
     acquire_spill_lock,
     as_buffer,
-    get_spill_lock,
 )
 
 from cpython.buffer cimport PyObject_CheckBuffer
@@ -23,7 +23,7 @@ from libcpp.memory cimport make_unique, unique_ptr
 from libcpp.utility cimport move
 from libcpp.vector cimport vector
 
-from rmm._lib.device_buffer cimport DeviceBuffer
+from rmmx._lib.device_buffer cimport DeviceBuffer
 
 from cudf._lib.types cimport dtype_from_column_view, dtype_to_data_type
 
@@ -103,7 +103,7 @@ cdef class Column:
         if self.data is None:
             return 0
         else:
-            return self.data.ptr
+            return self.data.get_ptr(mode="write")
 
     def set_base_data(self, value):
         if value is not None and not isinstance(value, Buffer):
@@ -127,13 +127,6 @@ cdef class Column:
         return self._base_mask
 
     @property
-    def base_mask_ptr(self):
-        if self.base_mask is None:
-            return 0
-        else:
-            return self.base_mask.ptr
-
-    @property
     def mask(self):
         if self._mask is None:
             if self.base_mask is None or self.offset == 0:
@@ -147,7 +140,7 @@ cdef class Column:
         if self.mask is None:
             return 0
         else:
-            return self.mask.ptr
+            return self.mask.get_ptr(mode="write")
 
     def set_base_mask(self, value):
         """
@@ -208,27 +201,27 @@ cdef class Column:
         elif hasattr(value, "__cuda_array_interface__"):
             if value.__cuda_array_interface__["typestr"] not in ("|i1", "|u1"):
                 if isinstance(value, Column):
-                    value = value.data_array_view
+                    value = value.data_array_view(mode="write")
                 value = cp.asarray(value).view('|u1')
             mask = as_buffer(value)
             if mask.size < required_num_bytes:
                 raise ValueError(error_msg.format(str(value.size)))
             if mask.size < mask_size:
-                dbuf = rmm.DeviceBuffer(size=mask_size)
+                dbuf = rmmx.DeviceBuffer(size=mask_size)
                 dbuf.copy_from_device(value)
                 mask = as_buffer(dbuf)
         elif hasattr(value, "__array_interface__"):
             value = np.asarray(value).view("u1")[:mask_size]
             if value.size < required_num_bytes:
                 raise ValueError(error_msg.format(str(value.size)))
-            dbuf = rmm.DeviceBuffer(size=mask_size)
+            dbuf = rmmx.DeviceBuffer(size=mask_size)
             dbuf.copy_from_host(value)
             mask = as_buffer(dbuf)
         elif PyObject_CheckBuffer(value):
             value = np.asarray(value).view("u1")[:mask_size]
             if value.size < required_num_bytes:
                 raise ValueError(error_msg.format(str(value.size)))
-            dbuf = rmm.DeviceBuffer(size=mask_size)
+            dbuf = rmmx.DeviceBuffer(size=mask_size)
             dbuf.copy_from_host(value)
             mask = as_buffer(dbuf)
         else:
@@ -331,12 +324,10 @@ cdef class Column:
 
         if col.base_data is None:
             data = NULL
-        elif isinstance(col.base_data, SpillableBuffer):
-            data = <void*><uintptr_t>(col.base_data).get_ptr(
-                spill_lock=get_spill_lock()
-            )
         else:
-            data = <void*><uintptr_t>(col.base_data.ptr)
+            data = <void*><uintptr_t>(col.base_data.get_ptr(
+                mode="write")
+            )
 
         cdef Column child_column
         if col.base_children:
@@ -345,7 +336,9 @@ cdef class Column:
 
         cdef libcudf_types.bitmask_type* mask
         if self.nullable:
-            mask = <libcudf_types.bitmask_type*><uintptr_t>(self.base_mask_ptr)
+            mask = <libcudf_types.bitmask_type*><uintptr_t>(
+                self.base_mask.get_ptr(mode="write")
+            )
         else:
             mask = NULL
 
@@ -391,12 +384,8 @@ cdef class Column:
 
         if col.base_data is None:
             data = NULL
-        elif isinstance(col.base_data, SpillableBuffer):
-            data = <void*><uintptr_t>(col.base_data).get_ptr(
-                spill_lock=get_spill_lock()
-            )
         else:
-            data = <void*><uintptr_t>(col.base_data.ptr)
+            data = <void*><uintptr_t>(col.base_data.get_ptr(mode="read"))
 
         cdef Column child_column
         if col.base_children:
@@ -405,7 +394,9 @@ cdef class Column:
 
         cdef libcudf_types.bitmask_type* mask
         if self.nullable:
-            mask = <libcudf_types.bitmask_type*><uintptr_t>(self.base_mask_ptr)
+            mask = <libcudf_types.bitmask_type*><uintptr_t>(
+                self.base_mask.get_ptr(mode="read")
+            )
         else:
             mask = NULL
 
@@ -523,7 +514,7 @@ cdef class Column:
         if data_ptr:
             if data_owner is None:
                 data = as_buffer(
-                    rmm.DeviceBuffer(ptr=data_ptr,
+                    rmmx.DeviceBuffer(ptr=data_ptr,
                                      size=(size+offset) * dtype_itemsize)
                 )
             elif (
@@ -533,12 +524,9 @@ cdef class Column:
                 column_owner and
                 isinstance(data_owner, SpillableBuffer) and
                 # We check that `data_owner` is spill locked (not spillable)
-                # and that its pointer is the same as `data_ptr` _without_
-                # exposing the buffer permanently (calling get_ptr with a
-                # dummy SpillLock).
+                # and that it points to the same memory as `data_ptr`.
                 not data_owner.spillable and
-                data_owner.get_ptr(spill_lock=SpillLock()) == data_ptr and
-                data_owner.size == base_nbytes
+                data_owner.memory_info() == (data_ptr, base_nbytes, "gpu")
             ):
                 data = data_owner
             else:
@@ -558,10 +546,11 @@ cdef class Column:
                             f"{data_owner} is spilled, which invalidates "
                             f"the exposed data_ptr ({hex(data_ptr)})"
                         )
-                    data_owner.ptr  # accessing the pointer marks it exposed.
+                    # accessing the pointer marks it exposed permanently.
+                    data_owner.mark_exposed()
         else:
             data = as_buffer(
-                rmm.DeviceBuffer(ptr=data_ptr, size=0)
+                rmmx.DeviceBuffer(ptr=data_ptr, size=0)
             )
 
         mask = None
@@ -591,7 +580,7 @@ cdef class Column:
                     mask = None
                 else:
                     mask = as_buffer(
-                        rmm.DeviceBuffer(
+                        rmmx.DeviceBuffer(
                             ptr=mask_ptr,
                             size=bitmask_allocation_size_bytes(size+offset)
                         )

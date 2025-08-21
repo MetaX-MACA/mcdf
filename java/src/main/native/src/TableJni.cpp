@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2019-2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2019-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -13,7 +17,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
 #include <algorithm>
 
 #include <arrow/io/api.h>
@@ -47,164 +50,16 @@
 #include <rmm/cuda_stream_view.hpp>
 #include <thrust/iterator/counting_iterator.h>
 
+#include "csv_chunked_writer.hpp"
 #include "cudf_jni_apis.hpp"
 #include "dtype_utils.hpp"
 #include "jni_compiled_expr.hpp"
 #include "jni_utils.hpp"
+#include "jni_writer_data_sink.hpp"
 #include "row_conversion.hpp"
 
 namespace cudf {
 namespace jni {
-
-constexpr long MINIMUM_WRITE_BUFFER_SIZE = 10 * 1024 * 1024; // 10 MB
-
-class jni_writer_data_sink final : public cudf::io::data_sink {
-public:
-  explicit jni_writer_data_sink(JNIEnv *env, jobject callback) {
-    if (env->GetJavaVM(&jvm) < 0) {
-      throw std::runtime_error("GetJavaVM failed");
-    }
-
-    jclass cls = env->GetObjectClass(callback);
-    if (cls == nullptr) {
-      throw cudf::jni::jni_exception("class not found");
-    }
-
-    handle_buffer_method =
-        env->GetMethodID(cls, "handleBuffer", "(Lai/rapids/cudf/HostMemoryBuffer;J)V");
-    if (handle_buffer_method == nullptr) {
-      throw cudf::jni::jni_exception("handleBuffer method");
-    }
-
-    this->callback = env->NewGlobalRef(callback);
-    if (this->callback == nullptr) {
-      throw cudf::jni::jni_exception("global ref");
-    }
-  }
-
-  virtual ~jni_writer_data_sink() {
-    // This should normally be called by a JVM thread. If the JVM environment is missing then this
-    // is likely being triggered by the C++ runtime during shutdown. In that case the JVM may
-    // already be destroyed and this thread should not try to attach to get an environment.
-    JNIEnv *env = nullptr;
-    if (jvm->GetEnv(reinterpret_cast<void **>(&env), cudf::jni::MINIMUM_JNI_VERSION) == JNI_OK) {
-      env->DeleteGlobalRef(callback);
-      if (current_buffer != nullptr) {
-        env->DeleteGlobalRef(current_buffer);
-      }
-    }
-    callback = nullptr;
-    current_buffer = nullptr;
-  }
-
-  void host_write(void const *data, size_t size) override {
-    JNIEnv *env = cudf::jni::get_jni_env(jvm);
-    long left_to_copy = static_cast<long>(size);
-    const char *copy_from = static_cast<const char *>(data);
-    while (left_to_copy > 0) {
-      long buffer_amount_available = current_buffer_len - current_buffer_written;
-      if (buffer_amount_available <= 0) {
-        // should never be < 0, but just to be safe
-        rotate_buffer(env);
-        buffer_amount_available = current_buffer_len - current_buffer_written;
-      }
-      long amount_to_copy =
-          left_to_copy < buffer_amount_available ? left_to_copy : buffer_amount_available;
-      char *copy_to = current_buffer_data + current_buffer_written;
-
-      std::memcpy(copy_to, copy_from, amount_to_copy);
-      copy_from = copy_from + amount_to_copy;
-      current_buffer_written += amount_to_copy;
-      total_written += amount_to_copy;
-      left_to_copy -= amount_to_copy;
-    }
-  }
-
-  bool supports_device_write() const override { return true; }
-
-  void device_write(void const *gpu_data, size_t size, rmm::cuda_stream_view stream) override {
-    JNIEnv *env = cudf::jni::get_jni_env(jvm);
-    long left_to_copy = static_cast<long>(size);
-    const char *copy_from = static_cast<const char *>(gpu_data);
-    while (left_to_copy > 0) {
-      long buffer_amount_available = current_buffer_len - current_buffer_written;
-      if (buffer_amount_available <= 0) {
-        // should never be < 0, but just to be safe
-        stream.synchronize();
-        rotate_buffer(env);
-        buffer_amount_available = current_buffer_len - current_buffer_written;
-      }
-      long amount_to_copy =
-          left_to_copy < buffer_amount_available ? left_to_copy : buffer_amount_available;
-      char *copy_to = current_buffer_data + current_buffer_written;
-
-      CUDF_CUDA_TRY(cudaMemcpyAsync(copy_to, copy_from, amount_to_copy, cudaMemcpyDeviceToHost,
-                                    stream.value()));
-
-      copy_from = copy_from + amount_to_copy;
-      current_buffer_written += amount_to_copy;
-      total_written += amount_to_copy;
-      left_to_copy -= amount_to_copy;
-    }
-    stream.synchronize();
-  }
-
-  std::future<void> device_write_async(void const *gpu_data, size_t size,
-                                       rmm::cuda_stream_view stream) override {
-    // Call the sync version until figuring out how to write asynchronously.
-    device_write(gpu_data, size, stream);
-    return std::async(std::launch::deferred, [] {});
-  }
-
-  void flush() override {
-    if (current_buffer_written > 0) {
-      JNIEnv *env = cudf::jni::get_jni_env(jvm);
-      handle_buffer(env, current_buffer, current_buffer_written);
-      if (current_buffer != nullptr) {
-        env->DeleteGlobalRef(current_buffer);
-      }
-      current_buffer = nullptr;
-      current_buffer_len = 0;
-      current_buffer_data = nullptr;
-      current_buffer_written = 0;
-    }
-  }
-
-  size_t bytes_written() override { return total_written; }
-
-  void set_alloc_size(long size) { this->alloc_size = size; }
-
-private:
-  void rotate_buffer(JNIEnv *env) {
-    if (current_buffer != nullptr) {
-      handle_buffer(env, current_buffer, current_buffer_written);
-      env->DeleteGlobalRef(current_buffer);
-      current_buffer = nullptr;
-    }
-    jobject tmp_buffer = allocate_host_buffer(env, alloc_size, true);
-    current_buffer = env->NewGlobalRef(tmp_buffer);
-    current_buffer_len = get_host_buffer_length(env, current_buffer);
-    current_buffer_data = reinterpret_cast<char *>(get_host_buffer_address(env, current_buffer));
-    current_buffer_written = 0;
-  }
-
-  void handle_buffer(JNIEnv *env, jobject buffer, jlong len) {
-    env->CallVoidMethod(callback, handle_buffer_method, buffer, len);
-    if (env->ExceptionCheck()) {
-      throw std::runtime_error("handleBuffer threw an exception");
-    }
-  }
-
-  JavaVM *jvm;
-  jobject callback;
-  jmethodID handle_buffer_method;
-  jobject current_buffer = nullptr;
-  char *current_buffer_data = nullptr;
-  long current_buffer_len = 0;
-  long current_buffer_written = 0;
-  size_t total_written = 0;
-  long alloc_size = MINIMUM_WRITE_BUFFER_SIZE;
-};
 
 template <typename WRITER> class jni_table_writer_handle final {
 public:
@@ -263,16 +118,36 @@ public:
       // empty table, so need to write an empty batch explicitly.
       // For more please see https://issues.apache.org/jira/browse/ARROW-17912.
       auto empty_batch = arrow::RecordBatch::MakeEmpty(arrow_tab->schema());
-      writer->WriteRecordBatch(*(*empty_batch));
+      auto status = writer->WriteRecordBatch(*(*empty_batch));
+      if (!status.ok()) {
+        throw std::runtime_error("writer failed to write batch with the following error: " +
+                                 status.ToString());
+      }
     } else {
-      writer->WriteTable(*arrow_tab, max_chunk);
+      auto status = writer->WriteTable(*arrow_tab, max_chunk);
+      if (!status.ok()) {
+        throw std::runtime_error("writer failed to write table with the following error: " +
+                                 status.ToString());
+      };
     }
   }
 
   void close() {
     if (initialized) {
-      writer->Close();
-      sink->Close();
+      {
+        auto status = writer->Close();
+        if (!status.ok()) {
+          throw std::runtime_error("Closing writer failed with the following error: " +
+                                   status.ToString());
+        }
+      }
+      {
+        auto status = sink->Close();
+        if (!status.ok()) {
+          throw std::runtime_error("Closing sink failed with the following error: " +
+                                   status.ToString());
+        }
+      }
     }
     initialized = false;
   }
@@ -344,7 +219,7 @@ public:
     }
 
     handle_buffer_method =
-        env->GetMethodID(cls, "handleBuffer", "(Lai/rapids/cudf/HostMemoryBuffer;J)V");
+        env->GetMethodID(cls, "handleBuffer", "(Lai/mxmap/cudf/HostMemoryBuffer;J)V");
     if (handle_buffer_method == nullptr) {
       throw cudf::jni::jni_exception("handleBuffer method");
     }
@@ -606,7 +481,13 @@ public:
   std::shared_ptr<arrow::io::InputStream> source;
   std::shared_ptr<arrow::ipc::RecordBatchReader> reader;
 
-  void close() { source->Close(); }
+  void close() {
+    auto status = source->Close();
+    if (!status.ok()) {
+      throw std::runtime_error("Closing source failed with the following error: " +
+                               status.ToString());
+    }
+  }
 };
 
 jlongArray convert_table_for_return(JNIEnv *env, std::unique_ptr<cudf::table> &&table_result,
@@ -1050,7 +931,7 @@ using cudf::jni::release_as_jlong;
 extern "C" {
 
 // This is a method purely added for testing remove_validity_if_needed method
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_removeNullMasksIfNeeded(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_removeNullMasksIfNeeded(JNIEnv *env, jclass,
                                                                                jlong j_table_view) {
   JNI_NULL_CHECK(env, j_table_view, "table view handle is null", 0);
   try {
@@ -1066,7 +947,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_removeNullMasksIfNeeded(J
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_createCudfTableView(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Table_createCudfTableView(JNIEnv *env, jclass,
                                                                       jlongArray j_cudf_columns) {
   JNI_NULL_CHECK(env, j_cudf_columns, "columns are null", 0);
 
@@ -1080,7 +961,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_createCudfTableView(JNIEnv *en
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Table_deleteCudfTable(JNIEnv *env, jclass,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Table_deleteCudfTable(JNIEnv *env, jclass,
                                                                  jlong j_cudf_table_view) {
   JNI_NULL_CHECK(env, j_cudf_table_view, "table view handle is null", );
   try {
@@ -1090,7 +971,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Table_deleteCudfTable(JNIEnv *env, jc
   CATCH_STD(env, );
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_columnViewsFromPacked(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_columnViewsFromPacked(JNIEnv *env, jclass,
                                                                              jobject buffer_obj,
                                                                              jlong j_data_address) {
   // The GPU data address can be null when the table is empty, so it is not null-checked here.
@@ -1121,7 +1002,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_columnViewsFromPacked(JNI
   CATCH_STD(env, nullptr);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_sortOrder(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Table_sortOrder(JNIEnv *env, jclass,
                                                             jlong j_input_table,
                                                             jlongArray j_sort_keys_columns,
                                                             jbooleanArray j_is_descending,
@@ -1161,7 +1042,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_sortOrder(JNIEnv *env, jclass,
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_orderBy(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_orderBy(JNIEnv *env, jclass,
                                                                jlong j_input_table,
                                                                jlongArray j_sort_keys_columns,
                                                                jbooleanArray j_is_descending,
@@ -1205,7 +1086,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_orderBy(JNIEnv *env, jcla
   CATCH_STD(env, NULL);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_merge(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_merge(JNIEnv *env, jclass,
                                                              jlongArray j_table_handles,
                                                              jintArray j_sort_key_indexes,
                                                              jbooleanArray j_is_descending,
@@ -1247,11 +1128,11 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_merge(JNIEnv *env, jclass
   CATCH_STD(env, NULL);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_readCSV(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_readCSV(
     JNIEnv *env, jclass, jobjectArray col_names, jintArray j_types, jintArray j_scales,
     jobjectArray filter_col_names, jstring inputfilepath, jlong buffer, jlong buffer_length,
-    jint header_row, jbyte delim, jbyte quote, jbyte comment, jobjectArray null_values,
-    jobjectArray true_values, jobjectArray false_values) {
+    jint header_row, jbyte delim, jint j_quote_style, jbyte quote, jbyte comment,
+    jobjectArray null_values, jobjectArray true_values, jobjectArray false_values) {
   JNI_NULL_CHECK(env, null_values, "null_values must be supplied, even if it is empty", NULL);
 
   bool read_buffer = true;
@@ -1302,6 +1183,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_readCSV(
     auto source = read_buffer ? cudf::io::source_info{reinterpret_cast<char *>(buffer),
                                                       static_cast<std::size_t>(buffer_length)} :
                                 cudf::io::source_info{filename.get()};
+    auto const quote_style = static_cast<cudf::io::quote_style>(j_quote_style);
 
     cudf::io::csv_reader_options opts = cudf::io::csv_reader_options::builder(source)
                                             .delimiter(delim)
@@ -1314,6 +1196,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_readCSV(
                                             .na_values(n_null_values.as_cpp_vector())
                                             .keep_default_na(false)
                                             .na_filter(n_null_values.size() > 0)
+                                            .quoting(quote_style)
                                             .quotechar(quote)
                                             .comment(comment)
                                             .build();
@@ -1323,7 +1206,123 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_readCSV(
   CATCH_STD(env, NULL);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_readAndInferJSON(
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Table_writeCSVToFile(
+    JNIEnv *env, jclass, jlong j_table_handle, jobjectArray j_column_names, jboolean include_header,
+    jstring j_row_delimiter, jbyte j_field_delimiter, jstring j_null_value, jstring j_true_value,
+    jstring j_false_value, jint j_quote_style, jstring j_output_path) {
+  JNI_NULL_CHECK(env, j_table_handle, "table handle cannot be null.", );
+  JNI_NULL_CHECK(env, j_column_names, "column name array cannot be null", );
+  JNI_NULL_CHECK(env, j_row_delimiter, "row delimiter cannot be null", );
+  JNI_NULL_CHECK(env, j_field_delimiter, "field delimiter cannot be null", );
+  JNI_NULL_CHECK(env, j_null_value, "null representation string cannot be itself null", );
+  JNI_NULL_CHECK(env, j_true_value, "representation string for `true` cannot be null", );
+  JNI_NULL_CHECK(env, j_false_value, "representation string for `false` cannot be null", );
+  JNI_NULL_CHECK(env, j_output_path, "output path cannot be null", );
+
+  try {
+    cudf::jni::auto_set_device(env);
+
+    auto const native_output_path = cudf::jni::native_jstring{env, j_output_path};
+    auto const output_path = native_output_path.get();
+
+    auto const table = reinterpret_cast<cudf::table_view *>(j_table_handle);
+    auto const n_column_names = cudf::jni::native_jstringArray{env, j_column_names};
+    auto const column_names = n_column_names.as_cpp_vector();
+
+    auto const line_terminator = cudf::jni::native_jstring{env, j_row_delimiter};
+    auto const na_rep = cudf::jni::native_jstring{env, j_null_value};
+    auto const true_value = cudf::jni::native_jstring{env, j_true_value};
+    auto const false_value = cudf::jni::native_jstring{env, j_false_value};
+    auto const quote_style = static_cast<cudf::io::quote_style>(j_quote_style);
+
+    auto options = cudf::io::csv_writer_options::builder(cudf::io::sink_info{output_path}, *table)
+                       .names(column_names)
+                       .include_header(static_cast<bool>(include_header))
+                       .line_terminator(line_terminator.get())
+                       .inter_column_delimiter(j_field_delimiter)
+                       .na_rep(na_rep.get())
+                       .true_value(true_value.get())
+                       .false_value(false_value.get())
+                       .quoting(quote_style);
+
+    cudf::io::write_csv(options.build());
+  }
+  CATCH_STD(env, );
+}
+
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Table_startWriteCSVToBuffer(
+    JNIEnv *env, jclass, jobjectArray j_column_names, jboolean include_header,
+    jstring j_row_delimiter, jbyte j_field_delimiter, jstring j_null_value, jstring j_true_value,
+    jstring j_false_value, jint j_quote_style, jobject j_buffer) {
+  JNI_NULL_CHECK(env, j_column_names, "column name array cannot be null", 0);
+  JNI_NULL_CHECK(env, j_row_delimiter, "row delimiter cannot be null", 0);
+  JNI_NULL_CHECK(env, j_field_delimiter, "field delimiter cannot be null", 0);
+  JNI_NULL_CHECK(env, j_null_value, "null representation string cannot be itself null", 0);
+  JNI_NULL_CHECK(env, j_buffer, "output buffer cannot be null", 0);
+
+  try {
+    cudf::jni::auto_set_device(env);
+
+    auto data_sink = std::make_unique<cudf::jni::jni_writer_data_sink>(env, j_buffer);
+
+    auto const n_column_names = cudf::jni::native_jstringArray{env, j_column_names};
+    auto const column_names = n_column_names.as_cpp_vector();
+
+    auto const line_terminator = cudf::jni::native_jstring{env, j_row_delimiter};
+    auto const na_rep = cudf::jni::native_jstring{env, j_null_value};
+    auto const true_value = cudf::jni::native_jstring{env, j_true_value};
+    auto const false_value = cudf::jni::native_jstring{env, j_false_value};
+    auto const quote_style = static_cast<cudf::io::quote_style>(j_quote_style);
+
+    auto options = cudf::io::csv_writer_options::builder(cudf::io::sink_info{data_sink.get()},
+                                                         cudf::table_view{})
+                       .names(column_names)
+                       .include_header(static_cast<bool>(include_header))
+                       .line_terminator(line_terminator.get())
+                       .inter_column_delimiter(j_field_delimiter)
+                       .na_rep(na_rep.get())
+                       .true_value(true_value.get())
+                       .false_value(false_value.get())
+                       .quoting(quote_style)
+                       .build();
+
+    return ptr_as_jlong(new cudf::jni::io::csv_chunked_writer{options, data_sink});
+  }
+  CATCH_STD(env, 0);
+}
+
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Table_writeCSVChunkToBuffer(JNIEnv *env, jclass,
+                                                                       jlong j_writer_handle,
+                                                                       jlong j_table_handle) {
+  JNI_NULL_CHECK(env, j_writer_handle, "writer handle cannot be null.", );
+  JNI_NULL_CHECK(env, j_table_handle, "table handle cannot be null.", );
+
+  auto const table = reinterpret_cast<cudf::table_view *>(j_table_handle);
+  auto writer = reinterpret_cast<cudf::jni::io::csv_chunked_writer *>(j_writer_handle);
+
+  try {
+    cudf::jni::auto_set_device(env);
+    writer->write(*table);
+  }
+  CATCH_STD(env, );
+}
+
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Table_endWriteCSVToBuffer(JNIEnv *env, jclass,
+                                                                     jlong j_writer_handle) {
+  JNI_NULL_CHECK(env, j_writer_handle, "writer handle cannot be null.", );
+
+  using cudf::jni::io::csv_chunked_writer;
+  auto writer =
+      std::unique_ptr<csv_chunked_writer>{reinterpret_cast<csv_chunked_writer *>(j_writer_handle)};
+
+  try {
+    cudf::jni::auto_set_device(env);
+    writer->close();
+  }
+  CATCH_STD(env, );
+}
+
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Table_readAndInferJSON(
     JNIEnv *env, jclass, jlong buffer, jlong buffer_length, jboolean day_first, jboolean lines) {
 
   JNI_NULL_CHECK(env, buffer, "buffer cannot be null", 0);
@@ -1339,7 +1338,8 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_readAndInferJSON(
 
     cudf::io::json_reader_options_builder opts = cudf::io::json_reader_options::builder(source)
                                                      .dayfirst(static_cast<bool>(day_first))
-                                                     .lines(static_cast<bool>(lines));
+                                                     .lines(static_cast<bool>(lines))
+                                                     .legacy(true);
 
     auto result =
         std::make_unique<cudf::io::table_with_metadata>(cudf::io::read_json(opts.build()));
@@ -1349,7 +1349,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_readAndInferJSON(
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_TableWithMeta_close(JNIEnv *env, jclass, jlong handle) {
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_TableWithMeta_close(JNIEnv *env, jclass, jlong handle) {
   JNI_NULL_CHECK(env, handle, "handle is null", );
 
   try {
@@ -1359,7 +1359,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_TableWithMeta_close(JNIEnv *env, jcla
   CATCH_STD(env, );
 }
 
-JNIEXPORT jobjectArray JNICALL Java_ai_rapids_cudf_TableWithMeta_getColumnNames(JNIEnv *env, jclass,
+JNIEXPORT jobjectArray JNICALL Java_ai_mxmap_cudf_TableWithMeta_getColumnNames(JNIEnv *env, jclass,
                                                                                 jlong handle) {
   JNI_NULL_CHECK(env, handle, "handle is null", nullptr);
 
@@ -1379,7 +1379,7 @@ JNIEXPORT jobjectArray JNICALL Java_ai_rapids_cudf_TableWithMeta_getColumnNames(
   CATCH_STD(env, nullptr);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_TableWithMeta_releaseTable(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_TableWithMeta_releaseTable(JNIEnv *env, jclass,
                                                                             jlong handle) {
   JNI_NULL_CHECK(env, handle, "handle is null", nullptr);
 
@@ -1395,7 +1395,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_TableWithMeta_releaseTable(JNIE
   CATCH_STD(env, nullptr);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_readJSON(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_readJSON(
     JNIEnv *env, jclass, jobjectArray col_names, jintArray j_types, jintArray j_scales,
     jstring inputfilepath, jlong buffer, jlong buffer_length, jboolean day_first, jboolean lines) {
 
@@ -1445,7 +1445,8 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_readJSON(
 
     cudf::io::json_reader_options_builder opts = cudf::io::json_reader_options::builder(source)
                                                      .dayfirst(static_cast<bool>(day_first))
-                                                     .lines(static_cast<bool>(lines));
+                                                     .lines(static_cast<bool>(lines))
+                                                     .legacy(true);
 
     if (!n_col_names.is_null() && data_types.size() > 0) {
       if (n_col_names.size() != n_types.size()) {
@@ -1509,7 +1510,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_readJSON(
   CATCH_STD(env, NULL);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_readParquet(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_readParquet(
     JNIEnv *env, jclass, jobjectArray filter_col_names, jbooleanArray j_col_binary_read,
     jstring inputfilepath, jlong buffer, jlong buffer_length, jint unit) {
 
@@ -1555,7 +1556,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_readParquet(
   CATCH_STD(env, NULL);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_readAvro(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_readAvro(JNIEnv *env, jclass,
                                                                 jobjectArray filter_col_names,
                                                                 jstring inputfilepath, jlong buffer,
                                                                 jlong buffer_length, jint unit) {
@@ -1593,7 +1594,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_readAvro(JNIEnv *env, jcl
   CATCH_STD(env, NULL);
 }
 
-JNIEXPORT long JNICALL Java_ai_rapids_cudf_Table_writeParquetBufferBegin(
+JNIEXPORT long JNICALL Java_ai_mxmap_cudf_Table_writeParquetBufferBegin(
     JNIEnv *env, jclass, jobjectArray j_col_names, jint j_num_children, jintArray j_children,
     jbooleanArray j_col_nullability, jobjectArray j_metadata_keys, jobjectArray j_metadata_values,
     jint j_compression, jint j_stats_freq, jbooleanArray j_isInt96, jintArray j_precisions,
@@ -1639,7 +1640,7 @@ JNIEXPORT long JNICALL Java_ai_rapids_cudf_Table_writeParquetBufferBegin(
   CATCH_STD(env, 0)
 }
 
-JNIEXPORT long JNICALL Java_ai_rapids_cudf_Table_writeParquetFileBegin(
+JNIEXPORT long JNICALL Java_ai_mxmap_cudf_Table_writeParquetFileBegin(
     JNIEnv *env, jclass, jobjectArray j_col_names, jint j_num_children, jintArray j_children,
     jbooleanArray j_col_nullability, jobjectArray j_metadata_keys, jobjectArray j_metadata_values,
     jint j_compression, jint j_stats_freq, jbooleanArray j_isInt96, jintArray j_precisions,
@@ -1685,7 +1686,7 @@ JNIEXPORT long JNICALL Java_ai_rapids_cudf_Table_writeParquetFileBegin(
   CATCH_STD(env, 0)
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Table_writeParquetChunk(JNIEnv *env, jclass,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Table_writeParquetChunk(JNIEnv *env, jclass,
                                                                    jlong j_state, jlong j_table,
                                                                    jlong mem_size) {
   JNI_NULL_CHECK(env, j_table, "null table", );
@@ -1708,7 +1709,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Table_writeParquetChunk(JNIEnv *env, 
   CATCH_STD(env, )
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Table_writeParquetEnd(JNIEnv *env, jclass,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Table_writeParquetEnd(JNIEnv *env, jclass,
                                                                  jlong j_state) {
   JNI_NULL_CHECK(env, j_state, "null state", );
 
@@ -1723,7 +1724,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Table_writeParquetEnd(JNIEnv *env, jc
   CATCH_STD(env, )
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_readORC(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_readORC(
     JNIEnv *env, jclass, jobjectArray filter_col_names, jstring inputfilepath, jlong buffer,
     jlong buffer_length, jboolean usingNumPyTypes, jint unit, jobjectArray dec128_col_names) {
   bool read_buffer = true;
@@ -1770,7 +1771,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_readORC(
   CATCH_STD(env, NULL);
 }
 
-JNIEXPORT long JNICALL Java_ai_rapids_cudf_Table_writeORCBufferBegin(
+JNIEXPORT long JNICALL Java_ai_mxmap_cudf_Table_writeORCBufferBegin(
     JNIEnv *env, jclass, jobjectArray j_col_names, jint j_num_children, jintArray j_children,
     jbooleanArray j_col_nullability, jobjectArray j_metadata_keys, jobjectArray j_metadata_values,
     jint j_compression, jintArray j_precisions, jbooleanArray j_is_map, jobject consumer) {
@@ -1821,7 +1822,7 @@ JNIEXPORT long JNICALL Java_ai_rapids_cudf_Table_writeORCBufferBegin(
   CATCH_STD(env, 0)
 }
 
-JNIEXPORT long JNICALL Java_ai_rapids_cudf_Table_writeORCFileBegin(
+JNIEXPORT long JNICALL Java_ai_mxmap_cudf_Table_writeORCFileBegin(
     JNIEnv *env, jclass, jobjectArray j_col_names, jint j_num_children, jintArray j_children,
     jbooleanArray j_col_nullability, jobjectArray j_metadata_keys, jobjectArray j_metadata_values,
     jint j_compression, jintArray j_precisions, jbooleanArray j_is_map, jstring j_output_path) {
@@ -1870,7 +1871,7 @@ JNIEXPORT long JNICALL Java_ai_rapids_cudf_Table_writeORCFileBegin(
   CATCH_STD(env, 0)
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Table_writeORCChunk(JNIEnv *env, jclass, jlong j_state,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Table_writeORCChunk(JNIEnv *env, jclass, jlong j_state,
                                                                jlong j_table, jlong mem_size) {
   JNI_NULL_CHECK(env, j_table, "null table", );
   JNI_NULL_CHECK(env, j_state, "null state", );
@@ -1892,7 +1893,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Table_writeORCChunk(JNIEnv *env, jcla
   CATCH_STD(env, )
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Table_writeORCEnd(JNIEnv *env, jclass, jlong j_state) {
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Table_writeORCEnd(JNIEnv *env, jclass, jlong j_state) {
   JNI_NULL_CHECK(env, j_state, "null state", );
 
   using namespace cudf::io;
@@ -1906,7 +1907,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Table_writeORCEnd(JNIEnv *env, jclass
   CATCH_STD(env, )
 }
 
-JNIEXPORT long JNICALL Java_ai_rapids_cudf_Table_writeArrowIPCBufferBegin(JNIEnv *env, jclass,
+JNIEXPORT long JNICALL Java_ai_mxmap_cudf_Table_writeArrowIPCBufferBegin(JNIEnv *env, jclass,
                                                                           jobjectArray j_col_names,
                                                                           jobject consumer) {
   JNI_NULL_CHECK(env, j_col_names, "null columns", 0);
@@ -1925,7 +1926,7 @@ JNIEXPORT long JNICALL Java_ai_rapids_cudf_Table_writeArrowIPCBufferBegin(JNIEnv
   CATCH_STD(env, 0)
 }
 
-JNIEXPORT long JNICALL Java_ai_rapids_cudf_Table_writeArrowIPCFileBegin(JNIEnv *env, jclass,
+JNIEXPORT long JNICALL Java_ai_mxmap_cudf_Table_writeArrowIPCFileBegin(JNIEnv *env, jclass,
                                                                         jobjectArray j_col_names,
                                                                         jstring j_output_path) {
   JNI_NULL_CHECK(env, j_col_names, "null columns", 0);
@@ -1942,7 +1943,7 @@ JNIEXPORT long JNICALL Java_ai_rapids_cudf_Table_writeArrowIPCFileBegin(JNIEnv *
   CATCH_STD(env, 0)
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_convertCudfToArrowTable(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Table_convertCudfToArrowTable(JNIEnv *env, jclass,
                                                                           jlong j_state,
                                                                           jlong j_table) {
   JNI_NULL_CHECK(env, j_table, "null table", 0);
@@ -1966,7 +1967,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_convertCudfToArrowTable(JNIEnv
   CATCH_STD(env, 0)
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Table_writeArrowIPCArrowChunk(JNIEnv *env, jclass,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Table_writeArrowIPCArrowChunk(JNIEnv *env, jclass,
                                                                          jlong j_state,
                                                                          jlong arrow_table_handle,
                                                                          jlong max_chunk) {
@@ -1985,7 +1986,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Table_writeArrowIPCArrowChunk(JNIEnv 
   CATCH_STD(env, )
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Table_writeArrowIPCEnd(JNIEnv *env, jclass,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Table_writeArrowIPCEnd(JNIEnv *env, jclass,
                                                                   jlong j_state) {
   JNI_NULL_CHECK(env, j_state, "null state", );
 
@@ -1999,7 +2000,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Table_writeArrowIPCEnd(JNIEnv *env, j
   CATCH_STD(env, )
 }
 
-JNIEXPORT long JNICALL Java_ai_rapids_cudf_Table_readArrowIPCFileBegin(JNIEnv *env, jclass,
+JNIEXPORT long JNICALL Java_ai_mxmap_cudf_Table_readArrowIPCFileBegin(JNIEnv *env, jclass,
                                                                        jstring j_input_path) {
   JNI_NULL_CHECK(env, j_input_path, "null input path", 0);
   try {
@@ -2010,7 +2011,7 @@ JNIEXPORT long JNICALL Java_ai_rapids_cudf_Table_readArrowIPCFileBegin(JNIEnv *e
   CATCH_STD(env, 0)
 }
 
-JNIEXPORT long JNICALL Java_ai_rapids_cudf_Table_readArrowIPCBufferBegin(JNIEnv *env, jclass,
+JNIEXPORT long JNICALL Java_ai_mxmap_cudf_Table_readArrowIPCBufferBegin(JNIEnv *env, jclass,
                                                                          jobject provider) {
   JNI_NULL_CHECK(env, provider, "null provider", 0);
   try {
@@ -2022,7 +2023,7 @@ JNIEXPORT long JNICALL Java_ai_rapids_cudf_Table_readArrowIPCBufferBegin(JNIEnv 
   CATCH_STD(env, 0)
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_readArrowIPCChunkToArrowTable(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Table_readArrowIPCChunkToArrowTable(JNIEnv *env, jclass,
                                                                                 jlong j_state,
                                                                                 jint row_target) {
   JNI_NULL_CHECK(env, j_state, "null state", 0);
@@ -2040,7 +2041,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_readArrowIPCChunkToArrowTable(
   CATCH_STD(env, 0)
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Table_closeArrowTable(JNIEnv *env, jclass,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Table_closeArrowTable(JNIEnv *env, jclass,
                                                                  jlong arrow_table_handle) {
   std::shared_ptr<arrow::Table> *handle =
       reinterpret_cast<std::shared_ptr<arrow::Table> *>(arrow_table_handle);
@@ -2053,7 +2054,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Table_closeArrowTable(JNIEnv *env, jc
 }
 
 JNIEXPORT jlongArray JNICALL
-Java_ai_rapids_cudf_Table_convertArrowTableToCudf(JNIEnv *env, jclass, jlong arrow_table_handle) {
+Java_ai_mxmap_cudf_Table_convertArrowTableToCudf(JNIEnv *env, jclass, jlong arrow_table_handle) {
   JNI_NULL_CHECK(env, arrow_table_handle, "null arrow handle", 0);
 
   std::shared_ptr<arrow::Table> *handle =
@@ -2066,7 +2067,7 @@ Java_ai_rapids_cudf_Table_convertArrowTableToCudf(JNIEnv *env, jclass, jlong arr
   CATCH_STD(env, 0)
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Table_readArrowIPCEnd(JNIEnv *env, jclass,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Table_readArrowIPCEnd(JNIEnv *env, jclass,
                                                                  jlong j_state) {
   JNI_NULL_CHECK(env, j_state, "null state", );
 
@@ -2080,7 +2081,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Table_readArrowIPCEnd(JNIEnv *env, jc
   CATCH_STD(env, )
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_leftJoinGatherMaps(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_leftJoinGatherMaps(
     JNIEnv *env, jclass, jlong j_left_keys, jlong j_right_keys, jboolean compare_nulls_equal) {
   return cudf::jni::join_gather_maps(
       env, j_left_keys, j_right_keys, compare_nulls_equal,
@@ -2089,7 +2090,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_leftJoinGatherMaps(
       });
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_leftJoinRowCount(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Table_leftJoinRowCount(JNIEnv *env, jclass,
                                                                    jlong j_left_table,
                                                                    jlong j_right_hash_join) {
   JNI_NULL_CHECK(env, j_left_table, "left table is null", 0);
@@ -2104,7 +2105,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_leftJoinRowCount(JNIEnv *env, 
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_leftHashJoinGatherMaps(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_leftHashJoinGatherMaps(
     JNIEnv *env, jclass, jlong j_left_table, jlong j_right_hash_join) {
   return cudf::jni::hash_join_gather_maps(
       env, j_left_table, j_right_hash_join,
@@ -2113,7 +2114,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_leftHashJoinGatherMaps(
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_leftHashJoinGatherMapsWithCount(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_leftHashJoinGatherMapsWithCount(
     JNIEnv *env, jclass, jlong j_left_table, jlong j_right_hash_join, jlong j_output_row_count) {
   auto output_row_count = static_cast<std::size_t>(j_output_row_count);
   return cudf::jni::hash_join_gather_maps(
@@ -2123,7 +2124,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_leftHashJoinGatherMapsWit
       });
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_conditionalLeftJoinRowCount(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Table_conditionalLeftJoinRowCount(JNIEnv *env, jclass,
                                                                               jlong j_left_table,
                                                                               jlong j_right_table,
                                                                               jlong j_condition) {
@@ -2142,7 +2143,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_conditionalLeftJoinRowCount(JN
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_conditionalLeftJoinGatherMaps(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_conditionalLeftJoinGatherMaps(
     JNIEnv *env, jclass, jlong j_left_table, jlong j_right_table, jlong j_condition) {
   return cudf::jni::cond_join_gather_maps(
       env, j_left_table, j_right_table, j_condition,
@@ -2152,7 +2153,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_conditionalLeftJoinGather
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_conditionalLeftJoinGatherMapsWithCount(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_conditionalLeftJoinGatherMapsWithCount(
     JNIEnv *env, jclass, jlong j_left_table, jlong j_right_table, jlong j_condition,
     jlong j_row_count) {
   auto row_count = static_cast<std::size_t>(j_row_count);
@@ -2164,7 +2165,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_conditionalLeftJoinGather
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedLeftJoinSize(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_mixedLeftJoinSize(
     JNIEnv *env, jclass, jlong j_left_keys, jlong j_right_keys, jlong j_left_condition,
     jlong j_right_condition, jlong j_condition, jboolean j_nulls_equal) {
   return cudf::jni::mixed_join_size(
@@ -2178,7 +2179,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedLeftJoinSize(
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedLeftJoinGatherMaps(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_mixedLeftJoinGatherMaps(
     JNIEnv *env, jclass, jlong j_left_keys, jlong j_right_keys, jlong j_left_condition,
     jlong j_right_condition, jlong j_condition, jboolean j_nulls_equal) {
   return cudf::jni::mixed_join_gather_maps(
@@ -2192,7 +2193,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedLeftJoinGatherMaps(
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedLeftJoinGatherMapsWithSize(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_mixedLeftJoinGatherMapsWithSize(
     JNIEnv *env, jclass, jlong j_left_keys, jlong j_right_keys, jlong j_left_condition,
     jlong j_right_condition, jlong j_condition, jboolean j_nulls_equal, jlong j_output_row_count,
     jlong j_matches_view) {
@@ -2208,7 +2209,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedLeftJoinGatherMapsWi
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_innerJoinGatherMaps(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_innerJoinGatherMaps(
     JNIEnv *env, jclass, jlong j_left_keys, jlong j_right_keys, jboolean compare_nulls_equal) {
   return cudf::jni::join_gather_maps(
       env, j_left_keys, j_right_keys, compare_nulls_equal,
@@ -2217,7 +2218,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_innerJoinGatherMaps(
       });
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_innerJoinRowCount(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Table_innerJoinRowCount(JNIEnv *env, jclass,
                                                                     jlong j_left_table,
                                                                     jlong j_right_hash_join) {
   JNI_NULL_CHECK(env, j_left_table, "left table is null", 0);
@@ -2232,7 +2233,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_innerJoinRowCount(JNIEnv *env,
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_innerHashJoinGatherMaps(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_innerHashJoinGatherMaps(
     JNIEnv *env, jclass, jlong j_left_table, jlong j_right_hash_join) {
   return cudf::jni::hash_join_gather_maps(
       env, j_left_table, j_right_hash_join,
@@ -2241,7 +2242,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_innerHashJoinGatherMaps(
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_innerHashJoinGatherMapsWithCount(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_innerHashJoinGatherMapsWithCount(
     JNIEnv *env, jclass, jlong j_left_table, jlong j_right_hash_join, jlong j_output_row_count) {
   auto output_row_count = static_cast<std::size_t>(j_output_row_count);
   return cudf::jni::hash_join_gather_maps(
@@ -2251,7 +2252,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_innerHashJoinGatherMapsWi
       });
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_conditionalInnerJoinRowCount(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Table_conditionalInnerJoinRowCount(JNIEnv *env, jclass,
                                                                                jlong j_left_table,
                                                                                jlong j_right_table,
                                                                                jlong j_condition) {
@@ -2270,7 +2271,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_conditionalInnerJoinRowCount(J
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_conditionalInnerJoinGatherMaps(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_conditionalInnerJoinGatherMaps(
     JNIEnv *env, jclass, jlong j_left_table, jlong j_right_table, jlong j_condition) {
   return cudf::jni::cond_join_gather_maps(
       env, j_left_table, j_right_table, j_condition,
@@ -2280,7 +2281,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_conditionalInnerJoinGathe
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_conditionalInnerJoinGatherMapsWithCount(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_conditionalInnerJoinGatherMapsWithCount(
     JNIEnv *env, jclass, jlong j_left_table, jlong j_right_table, jlong j_condition,
     jlong j_row_count) {
   auto row_count = static_cast<std::size_t>(j_row_count);
@@ -2292,7 +2293,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_conditionalInnerJoinGathe
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedInnerJoinSize(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_mixedInnerJoinSize(
     JNIEnv *env, jclass, jlong j_left_keys, jlong j_right_keys, jlong j_left_condition,
     jlong j_right_condition, jlong j_condition, jboolean j_nulls_equal) {
   return cudf::jni::mixed_join_size(
@@ -2306,7 +2307,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedInnerJoinSize(
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedInnerJoinGatherMaps(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_mixedInnerJoinGatherMaps(
     JNIEnv *env, jclass, jlong j_left_keys, jlong j_right_keys, jlong j_left_condition,
     jlong j_right_condition, jlong j_condition, jboolean j_nulls_equal) {
   return cudf::jni::mixed_join_gather_maps(
@@ -2320,7 +2321,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedInnerJoinGatherMaps(
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedInnerJoinGatherMapsWithSize(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_mixedInnerJoinGatherMapsWithSize(
     JNIEnv *env, jclass, jlong j_left_keys, jlong j_right_keys, jlong j_left_condition,
     jlong j_right_condition, jlong j_condition, jboolean j_nulls_equal, jlong j_output_row_count,
     jlong j_matches_view) {
@@ -2336,7 +2337,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedInnerJoinGatherMapsW
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_fullJoinGatherMaps(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_fullJoinGatherMaps(
     JNIEnv *env, jclass, jlong j_left_keys, jlong j_right_keys, jboolean compare_nulls_equal) {
   return cudf::jni::join_gather_maps(
       env, j_left_keys, j_right_keys, compare_nulls_equal,
@@ -2345,7 +2346,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_fullJoinGatherMaps(
       });
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_fullJoinRowCount(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Table_fullJoinRowCount(JNIEnv *env, jclass,
                                                                    jlong j_left_table,
                                                                    jlong j_right_hash_join) {
   JNI_NULL_CHECK(env, j_left_table, "left table is null", 0);
@@ -2360,7 +2361,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_fullJoinRowCount(JNIEnv *env, 
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_fullHashJoinGatherMaps(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_fullHashJoinGatherMaps(
     JNIEnv *env, jclass, jlong j_left_table, jlong j_right_hash_join) {
   return cudf::jni::hash_join_gather_maps(
       env, j_left_table, j_right_hash_join,
@@ -2369,7 +2370,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_fullHashJoinGatherMaps(
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_fullHashJoinGatherMapsWithCount(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_fullHashJoinGatherMapsWithCount(
     JNIEnv *env, jclass, jlong j_left_table, jlong j_right_hash_join, jlong j_output_row_count) {
   auto output_row_count = static_cast<std::size_t>(j_output_row_count);
   return cudf::jni::hash_join_gather_maps(
@@ -2379,7 +2380,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_fullHashJoinGatherMapsWit
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_conditionalFullJoinGatherMaps(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_conditionalFullJoinGatherMaps(
     JNIEnv *env, jclass, jlong j_left_table, jlong j_right_table, jlong j_condition) {
   return cudf::jni::cond_join_gather_maps(
       env, j_left_table, j_right_table, j_condition,
@@ -2389,7 +2390,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_conditionalFullJoinGather
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedFullJoinGatherMaps(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_mixedFullJoinGatherMaps(
     JNIEnv *env, jclass, jlong j_left_keys, jlong j_right_keys, jlong j_left_condition,
     jlong j_right_condition, jlong j_condition, jboolean j_nulls_equal) {
   return cudf::jni::mixed_join_gather_maps(
@@ -2403,7 +2404,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedFullJoinGatherMaps(
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_leftSemiJoinGatherMap(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_leftSemiJoinGatherMap(
     JNIEnv *env, jclass, jlong j_left_keys, jlong j_right_keys, jboolean compare_nulls_equal) {
   return cudf::jni::join_gather_single_map(
       env, j_left_keys, j_right_keys, compare_nulls_equal,
@@ -2412,7 +2413,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_leftSemiJoinGatherMap(
       });
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_conditionalLeftSemiJoinRowCount(
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Table_conditionalLeftSemiJoinRowCount(
     JNIEnv *env, jclass, jlong j_left_table, jlong j_right_table, jlong j_condition) {
   JNI_NULL_CHECK(env, j_left_table, "left_table is null", 0);
   JNI_NULL_CHECK(env, j_right_table, "right_table is null", 0);
@@ -2429,7 +2430,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_conditionalLeftSemiJoinRowCoun
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_conditionalLeftSemiJoinGatherMap(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_conditionalLeftSemiJoinGatherMap(
     JNIEnv *env, jclass, jlong j_left_table, jlong j_right_table, jlong j_condition) {
   return cudf::jni::cond_join_gather_single_map(
       env, j_left_table, j_right_table, j_condition,
@@ -2439,7 +2440,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_conditionalLeftSemiJoinGa
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_conditionalLeftSemiJoinGatherMapWithCount(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_conditionalLeftSemiJoinGatherMapWithCount(
     JNIEnv *env, jclass, jlong j_left_table, jlong j_right_table, jlong j_condition,
     jlong j_row_count) {
   auto row_count = static_cast<std::size_t>(j_row_count);
@@ -2451,7 +2452,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_conditionalLeftSemiJoinGa
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedLeftSemiJoinSize(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_mixedLeftSemiJoinSize(
     JNIEnv *env, jclass, jlong j_left_keys, jlong j_right_keys, jlong j_left_condition,
     jlong j_right_condition, jlong j_condition, jboolean j_nulls_equal) {
   return cudf::jni::mixed_join_size(
@@ -2465,7 +2466,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedLeftSemiJoinSize(
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedLeftSemiJoinGatherMap(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_mixedLeftSemiJoinGatherMap(
     JNIEnv *env, jclass, jlong j_left_keys, jlong j_right_keys, jlong j_left_condition,
     jlong j_right_condition, jlong j_condition, jboolean j_nulls_equal) {
   return cudf::jni::mixed_join_gather_single_map(
@@ -2479,7 +2480,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedLeftSemiJoinGatherMa
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedLeftSemiJoinGatherMapWithSize(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_mixedLeftSemiJoinGatherMapWithSize(
     JNIEnv *env, jclass, jlong j_left_keys, jlong j_right_keys, jlong j_left_condition,
     jlong j_right_condition, jlong j_condition, jboolean j_nulls_equal, jlong j_output_row_count,
     jlong j_matches_view) {
@@ -2495,7 +2496,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedLeftSemiJoinGatherMa
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_leftAntiJoinGatherMap(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_leftAntiJoinGatherMap(
     JNIEnv *env, jclass, jlong j_left_keys, jlong j_right_keys, jboolean compare_nulls_equal) {
   return cudf::jni::join_gather_single_map(
       env, j_left_keys, j_right_keys, compare_nulls_equal,
@@ -2504,7 +2505,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_leftAntiJoinGatherMap(
       });
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_conditionalLeftAntiJoinRowCount(
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Table_conditionalLeftAntiJoinRowCount(
     JNIEnv *env, jclass, jlong j_left_table, jlong j_right_table, jlong j_condition) {
   JNI_NULL_CHECK(env, j_left_table, "left_table is null", 0);
   JNI_NULL_CHECK(env, j_right_table, "right_table is null", 0);
@@ -2521,7 +2522,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_conditionalLeftAntiJoinRowCoun
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_conditionalLeftAntiJoinGatherMap(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_conditionalLeftAntiJoinGatherMap(
     JNIEnv *env, jclass, jlong j_left_table, jlong j_right_table, jlong j_condition) {
   return cudf::jni::cond_join_gather_single_map(
       env, j_left_table, j_right_table, j_condition,
@@ -2531,7 +2532,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_conditionalLeftAntiJoinGa
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_conditionalLeftAntiJoinGatherMapWithCount(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_conditionalLeftAntiJoinGatherMapWithCount(
     JNIEnv *env, jclass, jlong j_left_table, jlong j_right_table, jlong j_condition,
     jlong j_row_count) {
   auto row_count = static_cast<std::size_t>(j_row_count);
@@ -2543,7 +2544,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_conditionalLeftAntiJoinGa
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedLeftAntiJoinSize(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_mixedLeftAntiJoinSize(
     JNIEnv *env, jclass, jlong j_left_keys, jlong j_right_keys, jlong j_left_condition,
     jlong j_right_condition, jlong j_condition, jboolean j_nulls_equal) {
   return cudf::jni::mixed_join_size(
@@ -2557,7 +2558,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedLeftAntiJoinSize(
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedLeftAntiJoinGatherMap(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_mixedLeftAntiJoinGatherMap(
     JNIEnv *env, jclass, jlong j_left_keys, jlong j_right_keys, jlong j_left_condition,
     jlong j_right_condition, jlong j_condition, jboolean j_nulls_equal) {
   return cudf::jni::mixed_join_gather_single_map(
@@ -2571,7 +2572,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedLeftAntiJoinGatherMa
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedLeftAntiJoinGatherMapWithSize(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_mixedLeftAntiJoinGatherMapWithSize(
     JNIEnv *env, jclass, jlong j_left_keys, jlong j_right_keys, jlong j_left_condition,
     jlong j_right_condition, jlong j_condition, jboolean j_nulls_equal, jlong j_output_row_count,
     jlong j_matches_view) {
@@ -2587,7 +2588,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_mixedLeftAntiJoinGatherMa
       });
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_crossJoin(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_crossJoin(JNIEnv *env, jclass,
                                                                  jlong left_table,
                                                                  jlong right_table) {
   JNI_NULL_CHECK(env, left_table, "left_table is null", NULL);
@@ -2602,7 +2603,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_crossJoin(JNIEnv *env, jc
   CATCH_STD(env, NULL);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_interleaveColumns(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Table_interleaveColumns(JNIEnv *env, jclass,
                                                                     jlongArray j_cudf_table_view) {
 
   JNI_NULL_CHECK(env, j_cudf_table_view, "table is null", 0);
@@ -2614,7 +2615,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_interleaveColumns(JNIEnv *env,
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_concatenate(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_concatenate(JNIEnv *env, jclass,
                                                                    jlongArray table_handles) {
   JNI_NULL_CHECK(env, table_handles, "input tables are null", NULL);
   try {
@@ -2626,7 +2627,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_concatenate(JNIEnv *env, 
   CATCH_STD(env, NULL);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_partition(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_partition(JNIEnv *env, jclass,
                                                                  jlong input_table,
                                                                  jlong partition_column,
                                                                  jint number_of_partitions,
@@ -2656,7 +2657,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_partition(JNIEnv *env, jc
   CATCH_STD(env, NULL);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_hashPartition(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_hashPartition(
     JNIEnv *env, jclass, jlong input_table, jintArray columns_to_hash, jint hash_function,
     jint number_of_partitions, jintArray output_offsets) {
 
@@ -2686,7 +2687,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_hashPartition(
   CATCH_STD(env, NULL);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_roundRobinPartition(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_roundRobinPartition(
     JNIEnv *env, jclass, jlong input_table, jint num_partitions, jint start_partition,
     jintArray output_offsets) {
   JNI_NULL_CHECK(env, input_table, "input table is null", NULL);
@@ -2709,7 +2710,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_roundRobinPartition(
   CATCH_STD(env, NULL);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_groupByAggregate(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_groupByAggregate(
     JNIEnv *env, jclass, jlong input_table, jintArray keys, jintArray aggregate_column_indices,
     jlongArray agg_instances, jboolean ignore_null_keys, jboolean jkey_sorted,
     jbooleanArray jkeys_sort_desc, jbooleanArray jkeys_null_first) {
@@ -2779,7 +2780,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_groupByAggregate(
   CATCH_STD(env, NULL);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_groupByScan(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_groupByScan(
     JNIEnv *env, jclass, jlong input_table, jintArray keys, jintArray aggregate_column_indices,
     jlongArray agg_instances, jboolean ignore_null_keys, jboolean jkey_sorted,
     jbooleanArray jkeys_sort_desc, jbooleanArray jkeys_null_first) {
@@ -2849,7 +2850,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_groupByScan(
   CATCH_STD(env, NULL);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_groupByReplaceNulls(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_groupByReplaceNulls(
     JNIEnv *env, jclass, jlong input_table, jintArray keys, jintArray replace_column_indices,
     jbooleanArray is_preceding, jboolean ignore_null_keys, jboolean jkey_sorted,
     jbooleanArray jkeys_sort_desc, jbooleanArray jkeys_null_first) {
@@ -2895,7 +2896,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_groupByReplaceNulls(
   CATCH_STD(env, NULL);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_filter(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_filter(JNIEnv *env, jclass,
                                                               jlong input_jtable, jlong mask_jcol) {
   JNI_NULL_CHECK(env, input_jtable, "input table is null", 0);
   JNI_NULL_CHECK(env, mask_jcol, "mask column is null", 0);
@@ -2908,7 +2909,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_filter(JNIEnv *env, jclas
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_dropDuplicates(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_dropDuplicates(JNIEnv *env, jclass,
                                                                       jlong input_jtable,
                                                                       jintArray key_columns,
                                                                       jint keep,
@@ -2944,7 +2945,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_dropDuplicates(JNIEnv *en
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_gather(JNIEnv *env, jclass, jlong j_input,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_gather(JNIEnv *env, jclass, jlong j_input,
                                                               jlong j_map, jboolean check_bounds) {
   JNI_NULL_CHECK(env, j_input, "input table is null", 0);
   JNI_NULL_CHECK(env, j_map, "map column is null", 0);
@@ -2960,7 +2961,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_gather(JNIEnv *env, jclas
 }
 
 JNIEXPORT jlongArray JNICALL
-Java_ai_rapids_cudf_Table_convertToRowsFixedWidthOptimized(JNIEnv *env, jclass, jlong input_table) {
+Java_ai_mxmap_cudf_Table_convertToRowsFixedWidthOptimized(JNIEnv *env, jclass, jlong input_table) {
   JNI_NULL_CHECK(env, input_table, "input table is null", 0);
 
   try {
@@ -2977,7 +2978,7 @@ Java_ai_rapids_cudf_Table_convertToRowsFixedWidthOptimized(JNIEnv *env, jclass, 
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_scatterTable(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_scatterTable(JNIEnv *env, jclass,
                                                                     jlong j_input, jlong j_map,
                                                                     jlong j_target) {
   JNI_NULL_CHECK(env, j_input, "input table is null", 0);
@@ -2993,7 +2994,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_scatterTable(JNIEnv *env,
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_scatterScalars(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_scatterScalars(JNIEnv *env, jclass,
                                                                       jlongArray j_input,
                                                                       jlong j_map, jlong j_target) {
   JNI_NULL_CHECK(env, j_input, "input scalars array is null", 0);
@@ -3012,7 +3013,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_scatterScalars(JNIEnv *en
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_convertToRows(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_convertToRows(JNIEnv *env, jclass,
                                                                      jlong input_table) {
   JNI_NULL_CHECK(env, input_table, "input table is null", 0);
 
@@ -3029,7 +3030,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_convertToRows(JNIEnv *env
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_convertFromRowsFixedWidthOptimized(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_convertFromRowsFixedWidthOptimized(
     JNIEnv *env, jclass, jlong input_column, jintArray types, jintArray scale) {
   JNI_NULL_CHECK(env, input_column, "input column is null", 0);
   JNI_NULL_CHECK(env, types, "types is null", 0);
@@ -3053,7 +3054,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_convertFromRowsFixedWidth
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_convertFromRows(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_convertFromRows(JNIEnv *env, jclass,
                                                                        jlong input_column,
                                                                        jintArray types,
                                                                        jintArray scale) {
@@ -3078,7 +3079,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_convertFromRows(JNIEnv *e
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_repeatStaticCount(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_repeatStaticCount(JNIEnv *env, jclass,
                                                                          jlong input_jtable,
                                                                          jint count) {
   JNI_NULL_CHECK(env, input_jtable, "input table is null", 0);
@@ -3090,7 +3091,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_repeatStaticCount(JNIEnv 
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_repeatColumnCount(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_repeatColumnCount(JNIEnv *env, jclass,
                                                                          jlong input_jtable,
                                                                          jlong count_jcol) {
   JNI_NULL_CHECK(env, input_jtable, "input table is null", 0);
@@ -3104,7 +3105,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_repeatColumnCount(JNIEnv 
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_bound(JNIEnv *env, jclass, jlong input_jtable,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Table_bound(JNIEnv *env, jclass, jlong input_jtable,
                                                         jlong values_jtable,
                                                         jbooleanArray desc_flags,
                                                         jbooleanArray are_nulls_smallest,
@@ -3135,7 +3136,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_bound(JNIEnv *env, jclass, jlo
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jobjectArray JNICALL Java_ai_rapids_cudf_Table_contiguousSplit(JNIEnv *env, jclass,
+JNIEXPORT jobjectArray JNICALL Java_ai_mxmap_cudf_Table_contiguousSplit(JNIEnv *env, jclass,
                                                                          jlong input_table,
                                                                          jintArray split_indices) {
   JNI_NULL_CHECK(env, input_table, "native handle is null", 0);
@@ -3161,7 +3162,7 @@ JNIEXPORT jobjectArray JNICALL Java_ai_rapids_cudf_Table_contiguousSplit(JNIEnv 
   CATCH_STD(env, NULL);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_rollingWindowAggregate(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_rollingWindowAggregate(
     JNIEnv *env, jclass, jlong j_input_table, jintArray j_keys, jlongArray j_default_output,
     jintArray j_aggregate_column_indices, jlongArray j_agg_instances, jintArray j_min_periods,
     jintArray j_preceding, jintArray j_following, jboolean ignore_null_keys) {
@@ -3221,7 +3222,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_rollingWindowAggregate(
   CATCH_STD(env, NULL);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_rangeRollingWindowAggregate(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_rangeRollingWindowAggregate(
     JNIEnv *env, jclass, jlong j_input_table, jintArray j_keys, jintArray j_orderby_column_indices,
     jbooleanArray j_is_orderby_ascending, jintArray j_aggregate_column_indices,
     jlongArray j_agg_instances, jintArray j_min_periods, jlongArray j_preceding,
@@ -3314,7 +3315,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_rangeRollingWindowAggrega
   CATCH_STD(env, NULL);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_explode(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_explode(JNIEnv *env, jclass,
                                                                jlong input_jtable,
                                                                jint column_index) {
   JNI_NULL_CHECK(env, input_jtable, "explode: input table is null", 0);
@@ -3327,7 +3328,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_explode(JNIEnv *env, jcla
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_explodePosition(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_explodePosition(JNIEnv *env, jclass,
                                                                        jlong input_jtable,
                                                                        jint column_index) {
   JNI_NULL_CHECK(env, input_jtable, "explode: input table is null", 0);
@@ -3340,7 +3341,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_explodePosition(JNIEnv *e
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_explodeOuter(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_explodeOuter(JNIEnv *env, jclass,
                                                                     jlong input_jtable,
                                                                     jint column_index) {
   JNI_NULL_CHECK(env, input_jtable, "explode: input table is null", 0);
@@ -3353,7 +3354,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_explodeOuter(JNIEnv *env,
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_explodeOuterPosition(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_explodeOuterPosition(JNIEnv *env, jclass,
                                                                             jlong input_jtable,
                                                                             jint column_index) {
   JNI_NULL_CHECK(env, input_jtable, "explode: input table is null", 0);
@@ -3366,7 +3367,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_explodeOuterPosition(JNIE
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_rowBitCount(JNIEnv *env, jclass, jlong j_table) {
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Table_rowBitCount(JNIEnv *env, jclass, jlong j_table) {
   JNI_NULL_CHECK(env, j_table, "table is null", 0);
   try {
     cudf::jni::auto_set_device(env);
@@ -3376,7 +3377,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Table_rowBitCount(JNIEnv *env, jclas
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jobject JNICALL Java_ai_rapids_cudf_Table_contiguousSplitGroups(
+JNIEXPORT jobject JNICALL Java_ai_mxmap_cudf_Table_contiguousSplitGroups(
     JNIEnv *env, jclass, jlong jinput_table, jintArray jkey_indices, jboolean jignore_null_keys,
     jboolean jkey_sorted, jbooleanArray jkeys_sort_desc, jbooleanArray jkeys_null_first,
     jboolean genUniqKeys) {
@@ -3506,7 +3507,7 @@ JNIEXPORT jobject JNICALL Java_ai_rapids_cudf_Table_contiguousSplitGroups(
   CATCH_STD(env, NULL);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Table_sample(JNIEnv *env, jclass, jlong j_input,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Table_sample(JNIEnv *env, jclass, jlong j_input,
                                                               jlong n, jboolean replacement,
                                                               jlong seed) {
   JNI_NULL_CHECK(env, j_input, "input table is null", 0);

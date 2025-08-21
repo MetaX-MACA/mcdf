@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019-2022, NVIDIA CORPORATION.
+ * Copyright (c) 2019-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -752,7 +752,26 @@ TYPED_TEST(Sort, WithListColumn)
   using T = TypeParam;
   if (std::is_same_v<T, bool>) { GTEST_SKIP(); }
 
+  /*
+  [
+    [[1, 2, 3], [], [4, 5], [], [0, 6, 0]], 0
+    [[1, 2, 3], [], [4, 5], [], [0, 6, 0]], 1
+    [[1, 2, 3], [], [4, 5], [0, 6, 0]],     2
+    [[1, 2], [3], [4, 5], [0, 6, 0]],       3
+    [[7, 8], []],                           4
+    [[], [], []],                           5
+    [[]],                                   6
+    [[10]],                                 7
+    []                                      8
+  ]
+  */
   using lcw = cudf::test::lists_column_wrapper<T, int32_t>;
+#ifdef MGPU_BUILD
+    lcw col_empty(0,1, 1, lcw{lcw{},lcw{1234, 1234}});
+    lcw col_10(0,1, 1, lcw{lcw{10},lcw{1234, 1234}});
+    lcw col_0(0,1, 1, lcw{lcw{},lcw{1234, 1234}});
+#else
+#endif
   lcw col{
     {{1, 2, 3}, {}, {4, 5}, {}, {0, 6, 0}},
     {{1, 2, 3}, {}, {4, 5}, {}, {0, 6, 0}},
@@ -760,9 +779,15 @@ TYPED_TEST(Sort, WithListColumn)
     {{1, 2}, {3}, {4, 5}, {0, 6, 0}},
     {{7, 8}, {}},
     lcw{lcw{}, lcw{}, lcw{}},
+#ifdef MGPU_BUILD
+    std::move(col_empty),
+    std::move(col_10),
+    lcw{},//std::move(col_0),
+#else
     lcw{lcw{}},
     {lcw{10}},
     lcw{},
+#endif
   };
 
   auto expect = cudf::test::fixed_width_column_wrapper<cudf::size_type>{8, 6, 5, 3, 0, 1, 2, 4, 7};
@@ -777,6 +802,29 @@ TYPED_TEST(Sort, WithNullableListColumn)
 
   using lcw = cudf::test::lists_column_wrapper<T, int32_t>;
   using cudf::test::iterators::nulls_at;
+
+  /*
+  [
+    [[1, 2, 3], [], [4, 5], [], [0, 6, 0]],   0
+    [[1, 2, 3], [], [4, 5], NULL, [0, 6, 0]], 1
+    [[1, 2, 3], [], [4, 5], [0, 6, 0]],       2
+    [[1, 2], [3], [4, 5], [0, 6, 0]],         3
+    [[1, 2], [3], [4, 5], [NULL, 6, 0]],      4
+    [[7, 8], []],                             5
+    [[], [], []],                             6
+    [[]],                                     7
+    [[10]],                                   8
+    [],                                       9
+    [[1, 2], [3], [4, 5], [NULL, 6, NULL]],   10
+    [[1, 2], [3], [4, 5], [NULL, 7]]          11
+  ]
+  */
+#ifdef MGPU_BUILD
+    lcw col_empty(0,1, 1, lcw{lcw{},lcw{1234, 1234}});
+    lcw col_10(0,1, 1, lcw{lcw{10},lcw{1234, 1234}});
+    lcw col_0(0,1, 1, lcw{lcw{},lcw{1234, 1234}});
+#else
+#endif
   lcw col{
     {{1, 2, 3}, {}, {4, 5}, {}, {0, 6, 0}},                   // 0
     {{{1, 2, 3}, {}, {4, 5}, {}, {0, 6, 0}}, nulls_at({3})},  // 1
@@ -785,9 +833,15 @@ TYPED_TEST(Sort, WithNullableListColumn)
     {{1, 2}, {3}, {4, 5}, {{0, 6, 0}, nulls_at({0})}},        // 4
     {{7, 8}, {}},                                             // 5
     lcw{lcw{}, lcw{}, lcw{}},                                 // 6
+#ifdef MGPU_BUILD
+    std::move(col_empty),                                     // 7
+    std::move(col_10),                                        // 8
+    lcw{},//std::move(col_0),                                         // 9
+#else
     lcw{lcw{}},                                               // 7
     {lcw{10}},                                                // 8
     lcw{},                                                    // 9
+#endif
     {{1, 2}, {3}, {4, 5}, {{0, 6, 0}, nulls_at({0, 2})}},     // 10
     {{1, 2}, {3}, {4, 5}, {{0, 7}, nulls_at({0})}},           // 11
   };
@@ -798,6 +852,121 @@ TYPED_TEST(Sort, WithNullableListColumn)
   CUDF_TEST_EXPECT_COLUMNS_EQUAL(expect, *result);
 }
 
+TYPED_TEST(Sort, MoreLists)
+{
+  using T = TypeParam;
+  if (std::is_same_v<T, bool>) { GTEST_SKIP(); }
+
+  using lcw = cudf::test::lists_column_wrapper<T, int32_t>;
+  using cudf::test::iterators::null_at;
+  using cudf::test::iterators::nulls_at;
+
+  {
+    /*
+    [
+      [[NULL], [-21827]], 0
+      [[NULL, NULL]]      1
+    ]
+    */
+    lcw col{
+      lcw{lcw{{0}, nulls_at({0})}, lcw{-21827}},  // 0
+      lcw{lcw{{0, 0}, nulls_at({0, 1})}}          // 1
+    };
+    cudf::test::fixed_width_column_wrapper<int32_t> expected{{0, 1}};
+    auto result = cudf::sorted_order(cudf::table_view({col}));
+    CUDF_TEST_EXPECT_COLUMNS_EQUAL(expected, *result);
+  }
+
+  {
+    /*
+    [
+      [[1], [2]],         0
+      [[1, NULL], [2, 3]] 1
+    ]
+    */
+    auto const col = lcw{lcw{lcw{1}, lcw{2}}, lcw{lcw{{1, 0}, nulls_at({1})}, lcw{2, 3}}};
+    cudf::test::fixed_width_column_wrapper<int32_t> expected{{0, 1}};
+    auto result = cudf::sorted_order(cudf::table_view({col}));
+    CUDF_TEST_EXPECT_COLUMNS_EQUAL(expected, *result);
+  }
+
+  {
+    /*
+    List<List<List<int>
+    [
+      [[[0, 0, 0]]],                                0
+      [[[0], [0], [0]]],                            1
+      [[[0]], [[0]], [[0]]],                        2
+      [[[0, 0, 0]], [[0]], [[0]]],                  3
+      [[[0, 0]], [[0, 0, 0, 0, 0, 0, 0, 0]], [[0]]] 4
+    ]
+    */
+    lcw col{lcw{lcw{lcw{0, 0, 0}}},
+            lcw{lcw{lcw{0}, lcw{0}, lcw{0}}},
+            lcw{lcw{lcw{0}}, lcw{lcw{0}}, lcw{lcw{0}}},
+            lcw{lcw{lcw{0, 0, 0}}, lcw{lcw{0}}, lcw{lcw{0}}},
+            lcw{lcw{lcw{0, 0}}, lcw{lcw{0, 0, 0, 0, 0, 0, 0, 0}}, lcw{lcw{0}}}};
+    cudf::test::fixed_width_column_wrapper<int32_t> expected{{2, 1, 4, 0, 3}};
+    auto result = cudf::sorted_order(cudf::table_view({col}));
+    CUDF_TEST_EXPECT_COLUMNS_EQUAL(expected, *result);
+  }
+  {
+    /*
+    [
+      [],    0
+      [1],   1
+      [2, 2] 2
+      [2, 3] 3
+      []     4
+      NULL   5
+      [2]    6
+      NULL   7
+      [NULL] 8
+    ]
+    */
+    lcw col{{{}, {1}, {2, 2}, {2, 3}, {}, {} /*NULL*/, {2}, {} /*NULL*/, {{0}, null_at(0)}},
+            nulls_at({5, 7})};
+
+    // ASCENDING, null_order::BEFORE
+    {
+      cudf::test::fixed_width_column_wrapper<int32_t> expected{{5, 7, 0, 4, 8, 1, 6, 2, 3}};
+      auto result = cudf::sorted_order(cudf::table_view({col}));
+      CUDF_TEST_EXPECT_COLUMNS_EQUAL(expected, *result);
+    }
+    // ASCENDING, null_order::AFTER
+    {
+      cudf::test::fixed_width_column_wrapper<int32_t> expected{{0, 4, 8, 1, 6, 2, 3, 5, 7}};
+      auto result = cudf::sorted_order(cudf::table_view({col}), {}, {cudf::null_order::AFTER});
+      CUDF_TEST_EXPECT_COLUMNS_EQUAL(expected, *result);
+    }
+    // DESCENDING, null_order::BEFORE
+    {
+      cudf::test::fixed_width_column_wrapper<int32_t> expected{{3, 2, 6, 1, 8, 0, 4, 5, 7}};
+      auto result = cudf::sorted_order(cudf::table_view({col}), {cudf::order::DESCENDING});
+      CUDF_TEST_EXPECT_COLUMNS_EQUAL(expected, *result);
+    }
+    // DESCENDING, null_order::AFTER
+    {
+      cudf::test::fixed_width_column_wrapper<int32_t> expected{{5, 7, 3, 2, 6, 1, 8, 0, 4}};
+      auto result = cudf::sorted_order(
+        cudf::table_view({col}), {cudf::order::DESCENDING}, {cudf::null_order::AFTER});
+      CUDF_TEST_EXPECT_COLUMNS_EQUAL(expected, *result);
+    }
+  }
+  {
+    lcw col{lcw{lcw{}, lcw{-729297378, -627961465}},
+            lcw{lcw{{0}, null_at(0)}, lcw{881899016, -1415270016}}};
+    cudf::test::print(col);
+
+    {
+      cudf::test::fixed_width_column_wrapper<int32_t> expected{{0, 1}};
+      auto result = cudf::sorted_order(cudf::table_view({col}));
+      cudf::test::print(cudf::table_view({col}).column(0));
+      CUDF_TEST_EXPECT_COLUMNS_EQUAL(expected, *result);
+    }
+  }
+}
+
 TYPED_TEST(Sort, WithSlicedListColumn)
 {
   using T = TypeParam;
@@ -805,6 +974,12 @@ TYPED_TEST(Sort, WithSlicedListColumn)
 
   using lcw = cudf::test::lists_column_wrapper<T, int32_t>;
   using cudf::test::iterators::nulls_at;
+#ifdef MGPU_BUILD
+    lcw col_empty(0,1, 1, lcw{lcw{},lcw{1234, 1234}});
+    lcw col_10(0,1, 1, lcw{lcw{10},lcw{1234, 1234}});
+    lcw col_0(0,1, 1, lcw{lcw{},lcw{1234, 1234}});
+#else
+#endif
   lcw col{
     {{1, 2, 3}, {}, {4, 5}, {}, {0, 6, 0}},                   //
     {{{1, 2, 3}, {}, {4, 5}, {}, {0, 6, 0}}, nulls_at({3})},  // 0
@@ -813,9 +988,15 @@ TYPED_TEST(Sort, WithSlicedListColumn)
     {{1, 2}, {3}, {4, 5}, {{0, 6, 0}, nulls_at({0})}},        // 3
     {{7, 8}, {}},                                             // 4
     lcw{lcw{}, lcw{}, lcw{}},                                 // 5
+#ifdef MGPU_BUILD
+    std::move(col_empty),                                     // 6
+    std::move(col_10),                                        // 7
+    lcw{},//std::move(col_0),                                         // 8
+#else
     lcw{lcw{}},                                               // 6
     {lcw{10}},                                                // 7
     lcw{},                                                    // 8
+#endif
     {{1, 2}, {3}, {4, 5}, {{0, 6, 0}, nulls_at({0, 2})}},     // 9
     {{1, 2}, {3}, {4, 5}, {{0, 7}, nulls_at({0})}},           //
   };
@@ -946,7 +1127,13 @@ TEST_F(SortCornerTest, WithEmptyStructColumn)
   child_columns2.push_back(std::move(child_col_1));
   int_col col4{{5, 4, 3, 2, 1, 0}};
   std::vector<std::unique_ptr<cudf::column>> grand_child;
+#ifdef MGPU_BUILD
+// error: moving a temporary object prevents copy elision [-Werror,-Wpessimizing-move]
+// compile will optimize auto. don't need add std move.
+  grand_child.push_back(col4.release());
+#else
   grand_child.push_back(std::move(col4.release()));
+#endif
   auto child_col_2 = cudf::make_structs_column(6, std::move(grand_child), 0, rmm::device_buffer{});
   child_columns2.push_back(std::move(child_col_2));
   auto struct_col3 =

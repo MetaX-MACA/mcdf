@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -28,7 +32,7 @@ using cudf::jni::release_as_jlong;
 
 extern "C" {
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Scalar_closeScalar(JNIEnv *env, jclass,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Scalar_closeScalar(JNIEnv *env, jclass,
                                                               jlong scalar_handle) {
   try {
     cudf::jni::auto_set_device(env);
@@ -38,7 +42,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Scalar_closeScalar(JNIEnv *env, jclas
   CATCH_STD(env, );
 }
 
-JNIEXPORT jboolean JNICALL Java_ai_rapids_cudf_Scalar_isScalarValid(JNIEnv *env, jclass,
+JNIEXPORT jboolean JNICALL Java_ai_mxmap_cudf_Scalar_isScalarValid(JNIEnv *env, jclass,
                                                                     jlong scalar_handle) {
   try {
     cudf::jni::auto_set_device(env);
@@ -48,7 +52,7 @@ JNIEXPORT jboolean JNICALL Java_ai_rapids_cudf_Scalar_isScalarValid(JNIEnv *env,
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jbyte JNICALL Java_ai_rapids_cudf_Scalar_getByte(JNIEnv *env, jclass,
+JNIEXPORT jbyte JNICALL Java_ai_mxmap_cudf_Scalar_getByte(JNIEnv *env, jclass,
                                                            jlong scalar_handle) {
   try {
     cudf::jni::auto_set_device(env);
@@ -59,7 +63,7 @@ JNIEXPORT jbyte JNICALL Java_ai_rapids_cudf_Scalar_getByte(JNIEnv *env, jclass,
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jshort JNICALL Java_ai_rapids_cudf_Scalar_getShort(JNIEnv *env, jclass,
+JNIEXPORT jshort JNICALL Java_ai_mxmap_cudf_Scalar_getShort(JNIEnv *env, jclass,
                                                              jlong scalar_handle) {
   try {
     cudf::jni::auto_set_device(env);
@@ -70,7 +74,7 @@ JNIEXPORT jshort JNICALL Java_ai_rapids_cudf_Scalar_getShort(JNIEnv *env, jclass
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jint JNICALL Java_ai_rapids_cudf_Scalar_getInt(JNIEnv *env, jclass, jlong scalar_handle) {
+JNIEXPORT jint JNICALL Java_ai_mxmap_cudf_Scalar_getInt(JNIEnv *env, jclass, jlong scalar_handle) {
   try {
     cudf::jni::auto_set_device(env);
     using ScalarType = cudf::scalar_type_t<int32_t>;
@@ -80,7 +84,7 @@ JNIEXPORT jint JNICALL Java_ai_rapids_cudf_Scalar_getInt(JNIEnv *env, jclass, jl
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_getLong(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_getLong(JNIEnv *env, jclass,
                                                            jlong scalar_handle) {
   try {
     cudf::jni::auto_set_device(env);
@@ -91,7 +95,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_getLong(JNIEnv *env, jclass,
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jfloat JNICALL Java_ai_rapids_cudf_Scalar_getFloat(JNIEnv *env, jclass,
+JNIEXPORT jfloat JNICALL Java_ai_mxmap_cudf_Scalar_getFloat(JNIEnv *env, jclass,
                                                              jlong scalar_handle) {
   try {
     cudf::jni::auto_set_device(env);
@@ -102,7 +106,7 @@ JNIEXPORT jfloat JNICALL Java_ai_rapids_cudf_Scalar_getFloat(JNIEnv *env, jclass
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jdouble JNICALL Java_ai_rapids_cudf_Scalar_getDouble(JNIEnv *env, jclass,
+JNIEXPORT jdouble JNICALL Java_ai_mxmap_cudf_Scalar_getDouble(JNIEnv *env, jclass,
                                                                jlong scalar_handle) {
   try {
     cudf::jni::auto_set_device(env);
@@ -113,7 +117,7 @@ JNIEXPORT jdouble JNICALL Java_ai_rapids_cudf_Scalar_getDouble(JNIEnv *env, jcla
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jbyteArray JNICALL Java_ai_rapids_cudf_Scalar_getBigIntegerBytes(JNIEnv *env, jclass,
+JNIEXPORT jbyteArray JNICALL Java_ai_mxmap_cudf_Scalar_getBigIntegerBytes(JNIEnv *env, jclass,
                                                                            jlong scalar_handle) {
   try {
     cudf::jni::auto_set_device(env);
@@ -127,7 +131,7 @@ JNIEXPORT jbyteArray JNICALL Java_ai_rapids_cudf_Scalar_getBigIntegerBytes(JNIEn
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jbyteArray JNICALL Java_ai_rapids_cudf_Scalar_getUTF8(JNIEnv *env, jclass,
+JNIEXPORT jbyteArray JNICALL Java_ai_mxmap_cudf_Scalar_getUTF8(JNIEnv *env, jclass,
                                                                 jlong scalar_handle) {
   try {
     cudf::jni::auto_set_device(env);
@@ -144,7 +148,7 @@ JNIEXPORT jbyteArray JNICALL Java_ai_rapids_cudf_Scalar_getUTF8(JNIEnv *env, jcl
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_getListAsColumnView(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_getListAsColumnView(JNIEnv *env, jclass,
                                                                        jlong scalar_handle) {
   JNI_NULL_CHECK(env, scalar_handle, "scalar handle is null", 0);
   try {
@@ -158,7 +162,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_getListAsColumnView(JNIEnv *e
 }
 
 JNIEXPORT jlongArray JNICALL
-Java_ai_rapids_cudf_Scalar_getChildrenFromStructScalar(JNIEnv *env, jclass, jlong scalar_handle) {
+Java_ai_mxmap_cudf_Scalar_getChildrenFromStructScalar(JNIEnv *env, jclass, jlong scalar_handle) {
   JNI_NULL_CHECK(env, scalar_handle, "scalar handle is null", 0);
   try {
     cudf::jni::auto_set_device(env);
@@ -173,7 +177,7 @@ Java_ai_rapids_cudf_Scalar_getChildrenFromStructScalar(JNIEnv *env, jclass, jlon
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeBool8Scalar(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeBool8Scalar(JNIEnv *env, jclass,
                                                                    jboolean value,
                                                                    jboolean is_valid) {
   try {
@@ -191,7 +195,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeBool8Scalar(JNIEnv *env, 
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeInt8Scalar(JNIEnv *env, jclass, jbyte value,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeInt8Scalar(JNIEnv *env, jclass, jbyte value,
                                                                   jboolean is_valid) {
   try {
     cudf::jni::auto_set_device(env);
@@ -207,7 +211,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeInt8Scalar(JNIEnv *env, j
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeUint8Scalar(JNIEnv *env, jclass, jbyte value,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeUint8Scalar(JNIEnv *env, jclass, jbyte value,
                                                                    jboolean is_valid) {
   try {
     cudf::jni::auto_set_device(env);
@@ -223,7 +227,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeUint8Scalar(JNIEnv *env, 
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeInt16Scalar(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeInt16Scalar(JNIEnv *env, jclass,
                                                                    jshort value,
                                                                    jboolean is_valid) {
   try {
@@ -240,7 +244,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeInt16Scalar(JNIEnv *env, 
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeUint16Scalar(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeUint16Scalar(JNIEnv *env, jclass,
                                                                     jshort value,
                                                                     jboolean is_valid) {
   try {
@@ -257,7 +261,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeUint16Scalar(JNIEnv *env,
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeDurationDaysScalar(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeDurationDaysScalar(JNIEnv *env, jclass,
                                                                           jint value,
                                                                           jboolean is_valid) {
   try {
@@ -274,7 +278,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeDurationDaysScalar(JNIEnv
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeInt32Scalar(JNIEnv *env, jclass, jint value,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeInt32Scalar(JNIEnv *env, jclass, jint value,
                                                                    jboolean is_valid) {
   try {
     cudf::jni::auto_set_device(env);
@@ -290,7 +294,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeInt32Scalar(JNIEnv *env, 
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeUint32Scalar(JNIEnv *env, jclass, jint value,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeUint32Scalar(JNIEnv *env, jclass, jint value,
                                                                     jboolean is_valid) {
   try {
     cudf::jni::auto_set_device(env);
@@ -306,7 +310,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeUint32Scalar(JNIEnv *env,
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeInt64Scalar(JNIEnv *env, jclass, jlong value,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeInt64Scalar(JNIEnv *env, jclass, jlong value,
                                                                    jboolean is_valid) {
   try {
     cudf::jni::auto_set_device(env);
@@ -322,7 +326,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeInt64Scalar(JNIEnv *env, 
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeUint64Scalar(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeUint64Scalar(JNIEnv *env, jclass,
                                                                     jlong value,
                                                                     jboolean is_valid) {
   try {
@@ -339,7 +343,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeUint64Scalar(JNIEnv *env,
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeFloat32Scalar(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeFloat32Scalar(JNIEnv *env, jclass,
                                                                      jfloat value,
                                                                      jboolean is_valid) {
   try {
@@ -356,7 +360,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeFloat32Scalar(JNIEnv *env
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeFloat64Scalar(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeFloat64Scalar(JNIEnv *env, jclass,
                                                                      jdouble value,
                                                                      jboolean is_valid) {
   try {
@@ -373,7 +377,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeFloat64Scalar(JNIEnv *env
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeStringScalar(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeStringScalar(JNIEnv *env, jclass,
                                                                     jbyteArray value,
                                                                     jboolean is_valid) {
   try {
@@ -390,7 +394,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeStringScalar(JNIEnv *env,
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeTimestampDaysScalar(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeTimestampDaysScalar(JNIEnv *env, jclass,
                                                                            jint value,
                                                                            jboolean is_valid) {
   try {
@@ -407,7 +411,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeTimestampDaysScalar(JNIEn
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeDurationTimeScalar(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeDurationTimeScalar(JNIEnv *env, jclass,
                                                                           jint jdtype_id,
                                                                           jlong value,
                                                                           jboolean is_valid) {
@@ -425,7 +429,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeDurationTimeScalar(JNIEnv
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeTimestampTimeScalar(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeTimestampTimeScalar(JNIEnv *env, jclass,
                                                                            jint jdtype_id,
                                                                            jlong value,
                                                                            jboolean is_valid) {
@@ -443,7 +447,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeTimestampTimeScalar(JNIEn
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeDecimal32Scalar(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeDecimal32Scalar(JNIEnv *env, jclass,
                                                                        jint value, jint scale,
                                                                        jboolean is_valid) {
   try {
@@ -458,7 +462,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeDecimal32Scalar(JNIEnv *e
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeDecimal64Scalar(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeDecimal64Scalar(JNIEnv *env, jclass,
                                                                        jlong value, jint scale,
                                                                        jboolean is_valid) {
   try {
@@ -473,7 +477,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeDecimal64Scalar(JNIEnv *e
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeDecimal128Scalar(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeDecimal128Scalar(JNIEnv *env, jclass,
                                                                         jbyteArray value,
                                                                         jint scale,
                                                                         jboolean is_valid) {
@@ -490,7 +494,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeDecimal128Scalar(JNIEnv *
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_binaryOpSV(JNIEnv *env, jclass, jlong lhs_ptr,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_binaryOpSV(JNIEnv *env, jclass, jlong lhs_ptr,
                                                               jlong rhs_view, jint int_op,
                                                               jint out_dtype, jint scale) {
   JNI_NULL_CHECK(env, lhs_ptr, "lhs is null", 0);
@@ -524,7 +528,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_binaryOpSV(JNIEnv *env, jclas
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeListScalar(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeListScalar(JNIEnv *env, jclass,
                                                                   jlong view_handle,
                                                                   jboolean is_valid) {
   JNI_NULL_CHECK(env, view_handle, "Column view should NOT be null", 0);
@@ -543,7 +547,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeListScalar(JNIEnv *env, j
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeStructScalar(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_makeStructScalar(JNIEnv *env, jclass,
                                                                     jlongArray handles,
                                                                     jboolean is_valid) {
   JNI_NULL_CHECK(env, handles, "native view handles are null", 0)
@@ -562,7 +566,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_makeStructScalar(JNIEnv *env,
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Scalar_repeatString(JNIEnv *env, jclass, jlong handle,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Scalar_repeatString(JNIEnv *env, jclass, jlong handle,
                                                                 jint repeat_times) {
   JNI_NULL_CHECK(env, handle, "scalar handle is null", 0)
   try {

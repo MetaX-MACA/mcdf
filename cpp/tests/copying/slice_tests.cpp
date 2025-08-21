@@ -168,9 +168,18 @@ TEST_F(SliceListTest, Lists)
   }
 
   {
+#ifdef MGPU_BUILD
+    LCW lists_of_nested_6(0,1, 1, LCW{LCW{6},LCW{1234,1234}});
+    LCW lists_of_nested_6_1(0,1, 1, LCW{LCW{6},LCW{1234,1234}});
+#else
+#endif
     cudf::test::lists_column_wrapper<int> list{{{1, 2, 3}, {4, 5}},
                                                {LCW{}, LCW{}, {7, 8}, LCW{}},
+#ifdef MGPU_BUILD
+                                               std::move(lists_of_nested_6),
+#else
                                                {{{6}}},
+#endif
                                                {{7, 8}, {9, 10, 11}, LCW{}},
                                                {LCW{}, {-1, -2, -3, -4, -5}},
                                                {LCW{}},
@@ -179,7 +188,11 @@ TEST_F(SliceListTest, Lists)
     std::vector<cudf::size_type> indices{1, 3, 3, 6};
 
     std::vector<cudf::test::lists_column_wrapper<int>> expected;
+#ifdef MGPU_BUILD
+    expected.push_back(LCW{{LCW{}, LCW{}, {7, 8}, LCW{}}, std::move(lists_of_nested_6_1)});
+#else
     expected.push_back(LCW{{LCW{}, LCW{}, {7, 8}, LCW{}}, {{{6}}}});
+#endif
     expected.push_back(LCW{{{7, 8}, {9, 10, 11}, LCW{}}, {LCW{}, {-1, -2, -3, -4, -5}}, {LCW{}}});
 
     std::vector<cudf::column_view> result = cudf::slice(list, indices);
@@ -233,21 +246,43 @@ TEST_F(SliceListTest, ListsWithNulls)
   }
 
   {
+#ifdef MGPU_BUILD
+    LCW lists_of_nested_6(0,1, 1, LCW{LCW{6},LCW{1234,1234}});
+    LCW lists_of_nested_6_1(0,1, 1, LCW{LCW{6},LCW{1234,1234}});
+    LCW lists_of_nested_empty(0,1, 1, LCW{LCW{},LCW{1234,1234}});
+    LCW lists_of_nested_empty_1(0,1, 1, LCW{LCW{},LCW{1234,1234}});
+#else
+#endif
     cudf::test::lists_column_wrapper<int> list{{{{1, 2, 3}, valids}, {4, 5}},
                                                {{LCW{}, LCW{}, {7, 8}, LCW{}}, valids},
+#ifdef MGPU_BUILD
+                                               std::move(lists_of_nested_6),
+#else
                                                {{{6}}},
+#endif
                                                {{{7, 8}, {{9, 10, 11}, valids}, LCW{}}, valids},
                                                {{LCW{}, {-1, -2, -3, -4, -5}}, valids},
+#ifdef MGPU_BUILD
+                                               std::move(lists_of_nested_empty),
+#else
                                                {LCW{}},
+#endif
                                                {{-10}, {-100, -200}}};
 
     std::vector<cudf::size_type> indices{1, 3, 3, 6};
 
     std::vector<cudf::test::lists_column_wrapper<int>> expected;
+#ifdef MGPU_BUILD
+    expected.push_back(LCW{{{LCW{}, LCW{}, {7, 8}, LCW{}}, valids}, std::move(lists_of_nested_6_1)});
+    expected.push_back(LCW{{{{7, 8}, {{9, 10, 11}, valids}, LCW{}}, valids},
+                           {{LCW{}, {-1, -2, -3, -4, -5}}, valids},
+                           std::move(lists_of_nested_empty_1)});
+#else
     expected.push_back(LCW{{{LCW{}, LCW{}, {7, 8}, LCW{}}, valids}, {{{6}}}});
     expected.push_back(LCW{{{{7, 8}, {{9, 10, 11}, valids}, LCW{}}, valids},
                            {{LCW{}, {-1, -2, -3, -4, -5}}, valids},
                            {LCW{}}});
+#endif
 
     std::vector<cudf::column_view> result = cudf::slice(list, indices);
     EXPECT_EQ(expected.size(), result.size());

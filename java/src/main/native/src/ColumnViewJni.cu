@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -54,7 +58,7 @@ new_column_with_boolean_column_as_validity(cudf::column_view const &exemplar,
   auto validity_end = validity_begin + validity_device_view->size();
   auto [null_mask, null_count] = cudf::detail::valid_if(
       validity_begin, validity_end,
-      [] __device__(auto optional_bool) { return optional_bool.value_or(false); },
+      [] __host__ __device__(auto optional_bool) { return optional_bool.value_or(false); },
       cudf::get_default_stream());
   auto const exemplar_without_null_mask = cudf::column_view{
       exemplar.type(),
@@ -96,7 +100,7 @@ namespace {
  * @param list The input list.
  * @return The boolean result indicating if the input list has null elements.
  */
-__device__ bool list_has_nulls(list_device_view list) {
+__host__ __device__ bool list_has_nulls(list_device_view list) {
   return thrust::any_of(thrust::seq, thrust::make_counting_iterator(0),
                         thrust::make_counting_iterator(list.size()),
                         [&list](auto const idx) { return list.is_null(idx); });
@@ -122,7 +126,7 @@ void post_process_list_overlap(cudf::column_view const &lhs, cudf::column_view c
   thrust::tabulate(rmm::exec_policy(stream), validity.begin(), validity.end(),
                    [lhs = cudf::detail::lists_column_device_view{*lhs_cdv_ptr},
                     rhs = cudf::detail::lists_column_device_view{*rhs_cdv_ptr},
-                    overlap_result = *overlap_cdv_ptr] __device__(auto const idx) {
+                    overlap_result = *overlap_cdv_ptr] __host__ __device__(auto const idx) {
                      if (overlap_result.is_null(idx) ||
                          overlap_result.template element<bool>(idx)) {
                        return true;

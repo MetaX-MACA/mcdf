@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -20,7 +24,7 @@
 
 extern "C" {
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation128Utils_extractInt32Chunk(
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Aggregation128Utils_extractInt32Chunk(
     JNIEnv *env, jclass, jlong j_column_view, jint j_out_dtype, jint j_chunk_idx) {
   JNI_NULL_CHECK(env, j_column_view, "column is null", 0);
   try {
@@ -32,7 +36,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation128Utils_extractInt32Chun
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_Aggregation128Utils_combineInt64SumChunks(
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_Aggregation128Utils_combineInt64SumChunks(
     JNIEnv *env, jclass, jlong j_table_view, jint j_dtype, jint j_scale) {
   JNI_NULL_CHECK(env, j_table_view, "table is null", 0);
   try {

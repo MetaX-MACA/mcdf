@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -332,7 +336,12 @@ struct output_indexalator : base_indexalator<output_indexalator> {
   friend struct indexalator_factory;
   friend struct base_indexalator<output_indexalator>;  // for CRTP
 
+#ifdef MGPU_BUILD
+// issue-19808 issue-17261. thrust dereference move a local val to const& , local val may be destructed when use the reference result later.
+  using reference = output_indexalator const;  // required for output iterators
+#else
   using reference = output_indexalator const&;  // required for output iterators
+#endif
 
   output_indexalator()                          = default;
   output_indexalator(output_indexalator const&) = default;
@@ -507,7 +516,12 @@ struct indexalator_factory {
       iter = make_input_iterator(col);
     }
 
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+    __host__ __device__ thrust::pair<size_type, bool> operator()(size_type i) const
+#else
     __device__ thrust::pair<size_type, bool> operator()(size_type i) const
+#endif
     {
       return {iter[i], (has_nulls ? bit_is_set(null_mask, i + offset) : true)};
     }
@@ -530,7 +544,12 @@ struct indexalator_factory {
       iter = indexalator_factory::make_input_iterator(input);
     }
 
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+    __host__ __device__ thrust::pair<size_type, bool> operator()(size_type) const
+#else
     __device__ thrust::pair<size_type, bool> operator()(size_type) const
+#endif
     {
       return {*iter, is_null};
     }
@@ -574,7 +593,12 @@ struct indexalator_factory {
       iter = make_input_iterator(col);
     }
 
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+    __host__ __device__ thrust::optional<size_type> operator()(size_type i) const
+#else
     __device__ thrust::optional<size_type> operator()(size_type i) const
+#endif
     {
       return has_nulls && !bit_is_set(null_mask, i + offset) ? thrust::nullopt
                                                              : thrust::make_optional(iter[i]);
@@ -598,7 +622,12 @@ struct indexalator_factory {
       iter = indexalator_factory::make_input_iterator(input);
     }
 
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+    __host__ __device__ thrust::optional<size_type> operator()(size_type) const
+#else
     __device__ thrust::optional<size_type> operator()(size_type) const
+#endif
     {
       return is_null ? thrust::nullopt : thrust::make_optional(*iter);
     }

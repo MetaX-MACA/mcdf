@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2022-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -174,12 +178,11 @@ rmm::device_uvector<bool> contains_with_lists_or_nans(table_view const& haystack
                                                       rmm::cuda_stream_view stream,
                                                       rmm::mr::device_memory_resource* mr)
 {
-  auto map =
-    static_map(compute_hash_table_size(haystack.num_rows()),
-               cuco::sentinel::empty_key{lhs_index_type{std::numeric_limits<size_type>::max()}},
-               cuco::sentinel::empty_value{detail::JoinNoneValue},
-               detail::hash_table_allocator_type{default_allocator<char>{}, stream},
-               stream.value());
+  auto map = static_map(compute_hash_table_size(haystack.num_rows()),
+                        cuco::empty_key{lhs_index_type{std::numeric_limits<size_type>::max()}},
+                        cuco::empty_value{detail::JoinNoneValue},
+                        detail::hash_table_allocator_type{default_allocator<char>{}, stream},
+                        stream.value());
 
   auto const haystack_has_nulls = has_nested_nulls(haystack);
   auto const needles_has_nulls  = has_nested_nulls(needles);
@@ -189,7 +192,12 @@ rmm::device_uvector<bool> contains_with_lists_or_nans(table_view const& haystack
   {
     auto const haystack_it = cudf::detail::make_counting_transform_iterator(
       size_type{0},
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+      [] __host__ __device__(auto const idx) { return cuco::make_pair(lhs_index_type{idx}, 0); });
+#else
       [] __device__(auto const idx) { return cuco::make_pair(lhs_index_type{idx}, 0); });
+#endif
 
     auto const hasher = cudf::experimental::row::hash::row_hasher(haystack, stream);
     auto const d_hasher =
@@ -238,7 +246,12 @@ rmm::device_uvector<bool> contains_with_lists_or_nans(table_view const& haystack
   // Check existence for each row of the needles table in the haystack table.
   {
     auto const needles_it = cudf::detail::make_counting_transform_iterator(
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+      size_type{0}, [] __host__  __device__(auto const idx) { return rhs_index_type{idx}; });
+#else
       size_type{0}, [] __device__(auto const idx) { return rhs_index_type{idx}; });
+#endif
 
     auto const hasher = cudf::experimental::row::hash::row_hasher(needles, stream);
     auto const d_hasher =
@@ -283,12 +296,11 @@ rmm::device_uvector<bool> contains_without_lists_or_nans(table_view const& hayst
                                                          rmm::cuda_stream_view stream,
                                                          rmm::mr::device_memory_resource* mr)
 {
-  auto map =
-    static_map(compute_hash_table_size(haystack.num_rows()),
-               cuco::sentinel::empty_key{lhs_index_type{std::numeric_limits<size_type>::max()}},
-               cuco::sentinel::empty_value{detail::JoinNoneValue},
-               detail::hash_table_allocator_type{default_allocator<char>{}, stream},
-               stream.value());
+  auto map = static_map(compute_hash_table_size(haystack.num_rows()),
+                        cuco::empty_key{lhs_index_type{std::numeric_limits<size_type>::max()}},
+                        cuco::empty_value{detail::JoinNoneValue},
+                        detail::hash_table_allocator_type{default_allocator<char>{}, stream},
+                        stream.value());
 
   auto const haystack_has_nulls = has_nested_nulls(haystack);
   auto const needles_has_nulls  = has_nested_nulls(needles);
@@ -311,7 +323,12 @@ rmm::device_uvector<bool> contains_without_lists_or_nans(table_view const& hayst
   {
     auto const haystack_it = cudf::detail::make_counting_transform_iterator(
       size_type{0},
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+      [] __host__ __device__(auto const idx) { return cuco::make_pair(lhs_index_type{idx}, 0); });
+#else
       [] __device__(auto const idx) { return cuco::make_pair(lhs_index_type{idx}, 0); });
+#endif
 
     auto const d_hasher = strong_index_hasher_adapter{
       row_hash{cudf::nullate::DYNAMIC{has_any_nulls}, *haystack_tdv_ptr}};
@@ -350,7 +367,12 @@ rmm::device_uvector<bool> contains_without_lists_or_nans(table_view const& hayst
   // Check existence for each row of the needles table in the haystack table.
   {
     auto const needles_it = cudf::detail::make_counting_transform_iterator(
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+      size_type{0}, [] __host__ __device__(auto const idx) { return rhs_index_type{idx}; });
+#else
       size_type{0}, [] __device__(auto const idx) { return rhs_index_type{idx}; });
+#endif
 
     auto const d_hasher = strong_index_hasher_adapter{
       row_hash{cudf::nullate::DYNAMIC{has_any_nulls}, *needles_tdv_ptr}};

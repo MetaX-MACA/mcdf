@@ -18,7 +18,8 @@ function(find_and_configure_gtest)
 
   # Find or install GoogleTest
   rapids_cpm_gtest(BUILD_EXPORT_SET cudf-testing-exports INSTALL_EXPORT_SET cudf-testing-exports)
-
+  # get_gtest.cmka-> gtest.cmake->rapids_cpm_find->find.cmake->CPM.cmake(CPMFindPackage)  ->cmake command find_package()
+  # if system has gtest install. CPM.cmake will use system. this is not ok. so change cpm_find_package to ignore gtest
   if(GTest_ADDED)
     rapids_export(
       BUILD GTest

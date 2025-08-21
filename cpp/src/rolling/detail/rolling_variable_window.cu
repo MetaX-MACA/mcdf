@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -64,12 +68,22 @@ std::unique_ptr<column> rolling_window(column_view const& input,
     // E.g. If preceding_window == [2, 2, 2, 2, 2] for a column of 5 elements, the new
     // preceding_window will be: [1, 2, 2, 2, 1]
     auto const preceding_window_begin = cudf::detail::make_counting_transform_iterator(
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+      0, [preceding = preceding_window.begin<size_type>()] __host__ __device__(size_type i) {
+#else
       0, [preceding = preceding_window.begin<size_type>()] __device__(size_type i) {
+#endif
         return thrust::min(i + 1, preceding[i]);
       });
     auto const following_window_begin = cudf::detail::make_counting_transform_iterator(
       0,
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+      [col_size = input.size(), following = following_window.begin<size_type>()] __host__ __device__(
+#else
       [col_size = input.size(), following = following_window.begin<size_type>()] __device__(
+#endif
         size_type i) { return thrust::min(col_size - i - 1, following[i]); });
     return cudf::detail::rolling_window(input,
                                         empty_like(defaults_col)->view(),

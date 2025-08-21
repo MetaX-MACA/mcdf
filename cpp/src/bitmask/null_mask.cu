@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -107,7 +111,7 @@ __global__ void set_null_mask_kernel(bitmask_type* __restrict__ destination,
 {
   auto x                  = destination + word_index(begin_bit);
   const auto last_word    = word_index(end_bit) - word_index(begin_bit);
-  bitmask_type fill_value = valid ? 0xffff'ffff : 0;
+  bitmask_type fill_value = valid ? 0xffff'ffff'ffff'ffffull : 0;
 
   for (size_type destination_word_index = threadIdx.x + blockIdx.x * blockDim.x;
        destination_word_index < number_of_mask_words;
@@ -268,7 +272,12 @@ __global__ void count_set_bits_kernel(bitmask_type const* bitmask,
 
   // First, just count the bits in all words
   while (thread_word_index <= last_word_index) {
+#ifdef MGPU_BUILD
+//  popc is 32bit. mgpu is 64bit.
+    thread_count += __popcll(bitmask[thread_word_index]);
+#else
     thread_count += __popc(bitmask[thread_word_index]);
+#endif
     thread_word_index += blockDim.x * gridDim.x;
   }
 
@@ -289,7 +298,12 @@ __global__ void count_set_bits_kernel(bitmask_type const* bitmask,
       auto slack_mask   = (first) ? set_least_significant_bits(num_slack_bits)
                                   : set_most_significant_bits(num_slack_bits);
 
+#ifdef MGPU_BUILD
+//  popc is 32bit. mgpu is 64bit.
+      thread_count -= __popcll(word & slack_mask);
+#else
       thread_count -= __popc(word & slack_mask);
+#endif
     }
   }
 

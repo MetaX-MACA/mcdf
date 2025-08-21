@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -391,7 +395,7 @@ __inline__ __device__ duration_type to_duration(char const* begin, char const* e
     auto const start_subsecond     = ++cur;
     auto const unscaled_subseconds = parse_integer<int64_t>(&cur, end);
     auto const scale               = min(9L, cur - start_subsecond) - 9;
-    auto const rescaled = numeric::decimal64{unscaled_subseconds, numeric::scale_type{scale}};
+    auto const rescaled = numeric::decimal64{unscaled_subseconds, numeric::scale_type{(int)scale}};
     return duration_ns{rescaled.value()};
   }();
 

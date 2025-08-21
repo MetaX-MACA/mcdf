@@ -107,6 +107,29 @@ TEST_F(TextReplaceTest, ReplaceTokensErrorTest)
     cudf::logic_error);
 }
 
+// this case is for check sdk memcpy.issue-29394 
+TEST_F(TextReplaceTest, LongWithOneShort)
+{
+  // GTEST_SKIP(); // skip test before sdk fix it.
+  int constexpr N = 128;
+  int constexpr magic_pos = N/2;
+  // int constexpr num = N*(N+1)/2;
+  std::vector<std::string> vec;
+  for(int i = 0; i!=N; i++){
+    if(i==magic_pos){
+      std::string tmp("science");
+      vec.push_back(tmp);
+    }else{
+      std::string tmp(i+1,'a');
+      vec.push_back(tmp);
+    }
+  }
+  cudf::test::strings_column_wrapper strings(vec.begin(),vec.end());
+
+  auto results = nvtext::filter_tokens(cudf::strings_column_view(strings), 2,cudf::string_scalar("a"), cudf::string_scalar(""));
+  CUDF_TEST_EXPECT_COLUMNS_EQUAL(*results, strings);  // no change
+
+}
 TEST_F(TextReplaceTest, FilterTokens)
 {
   cudf::test::strings_column_wrapper strings({" one two three ", "four  fivé  six", "sevén eight"});

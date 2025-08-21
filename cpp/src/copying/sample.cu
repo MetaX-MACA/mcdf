@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -51,7 +55,12 @@ std::unique_ptr<table> sample(table_view const& input,
   if (n == 0) return cudf::empty_like(input);
 
   if (replacement == sample_with_replacement::TRUE) {
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+    auto RandomGen = [seed, num_rows]__host__  __device__(auto i) {
+#else
     auto RandomGen = [seed, num_rows] __device__(auto i) {
+#endif
       thrust::default_random_engine rng(seed);
       thrust::uniform_int_distribution<size_type> dist{0, num_rows - 1};
       rng.discard(i);

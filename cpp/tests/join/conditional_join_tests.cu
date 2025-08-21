@@ -66,10 +66,17 @@ auto left_zero_eq_right_zero =
 // suitable for testing a join against a reference join implementation.
 template <typename T>
 std::pair<std::vector<T>, std::vector<T>> gen_random_repeated_columns(
+#ifdef MGPU_TDRIVER_CASE_SPEEDUP
+  unsigned int N_left            = 10,
+  unsigned int num_repeats_left  = 2,
+  unsigned int N_right           = 10,
+  unsigned int num_repeats_right = 2)
+#else
   unsigned int N_left            = 10000,
   unsigned int num_repeats_left  = 10,
   unsigned int N_right           = 10000,
   unsigned int num_repeats_right = 10)
+#endif
 {
   // Generate columns of num_repeats repeats of the integer range [0, num_unique),
   // then merge a shuffled version and compare to hash join.
@@ -102,7 +109,11 @@ std::pair<std::vector<T>, std::vector<T>> gen_random_repeated_columns(
 template <typename T>
 std::pair<std::pair<std::vector<T>, std::vector<bool>>,
           std::pair<std::vector<T>, std::vector<bool>>>
+#ifdef MGPU_TDRIVER_CASE_SPEEDUP
+gen_random_nullable_repeated_columns(unsigned int N = 10, unsigned int num_repeats = 2)
+#else
 gen_random_nullable_repeated_columns(unsigned int N = 10000, unsigned int num_repeats = 10)
+#endif
 {
   auto [left, right] = gen_random_repeated_columns<T>(N, num_repeats);
 
@@ -536,13 +547,21 @@ TYPED_TEST(ConditionalInnerJoinTest, TestCompareRandomToHashNulls)
 
 TYPED_TEST(ConditionalInnerJoinTest, TestCompareRandomToHashNullsLargerLeft)
 {
+#ifdef MGPU_TDRIVER_CASE_SPEEDUP
+  auto [left, right] = gen_random_repeated_columns<TypeParam>(20, 2, 10, 2);
+#else
   auto [left, right] = gen_random_repeated_columns<TypeParam>(2000, 10, 1000, 10);
+#endif
   this->compare_to_hash_join({left}, {right});
 };
 
 TYPED_TEST(ConditionalInnerJoinTest, TestCompareRandomToHashNullsLargerRight)
 {
+#ifdef MGPU_TDRIVER_CASE_SPEEDUP
+  auto [left, right] = gen_random_repeated_columns<TypeParam>(10, 2, 20, 2);
+#else
   auto [left, right] = gen_random_repeated_columns<TypeParam>(1000, 10, 2000, 10);
+#endif
   this->compare_to_hash_join({left}, {right});
 };
 

@@ -22,4 +22,10 @@ function(find_and_configure_cucollections)
   endif()
 endfunction()
 
-find_and_configure_cucollections()
+
+if(MGPU_BUILD_DEBUG)
+  set(CUCO_PATH "$HOME/bigdata/cucollections")
+  set(CUCO_INCLUDE ${CUCO_PATH}/include)
+else()
+  find_and_configure_cucollections()
+endif()

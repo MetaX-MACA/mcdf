@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2019-2022, NVIDIA CORPORATION.  All rights reserved.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2019-2023, NVIDIA CORPORATION.  All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -60,7 +64,12 @@ std::unique_ptr<reprog_device, std::function<void(reprog_device*)>> reprog_devic
     h_prog.classes_data() + h_prog.classes_count(),
     classes_count * sizeof(_classes[0]),
     std::plus<std::size_t>{},
+#ifdef MGPU_BUILD
+    //  lambda capture 'h_prog' is not used [-Werror,-Wunused-lambda-capture]
+    [](auto& cls) { return cls.literals.size() * sizeof(reclass_range); });
+#else
     [&h_prog](auto& cls) { return cls.literals.size() * sizeof(reclass_range); });
+#endif
   // make sure each section is aligned for the subsequent section's data type
   auto const memsize = cudf::util::round_up_safe(insts_size, sizeof(_startinst_ids[0])) +
                        cudf::util::round_up_safe(startids_size, sizeof(_classes[0])) +
@@ -114,8 +123,8 @@ std::unique_ptr<reprog_device, std::function<void(reprog_device*)>> reprog_devic
   d_prog->_prog_size = memsize + sizeof(reprog_device);
 
   // copy flat prog to device memory
-  CUDF_CUDA_TRY(cudaMemcpyAsync(
-    d_buffer->data(), h_buffer.data(), memsize, cudaMemcpyHostToDevice, stream.value()));
+  CUDF_CUDA_TRY(
+    cudaMemcpyAsync(d_buffer->data(), h_buffer.data(), memsize, cudaMemcpyDefault, stream.value()));
 
   // build deleter to cleanup device memory
   auto deleter = [d_buffer](reprog_device* t) {

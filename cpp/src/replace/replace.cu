@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright 2018 BlazingDB, Inc.
 
  *     Copyright 2018 Cristhian Alberto Gonzales Castillo <cristhian@blazingdb.com>
@@ -17,7 +21,7 @@
  * limitations under the License.
  */
 /*
- * Copyright (c) 2019-2022, NVIDIA CORPORATION.
+ * Copyright (c) 2019-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -37,7 +41,6 @@
 #include <cudf/column/column_view.hpp>
 #include <cudf/detail/concatenate.hpp>
 #include <cudf/detail/copy.hpp>
-#include <cudf/detail/get_value.cuh>
 #include <cudf/detail/null_mask.hpp>
 #include <cudf/detail/nvtx/ranges.hpp>
 #include <cudf/detail/replace.hpp>
@@ -129,7 +132,11 @@ __global__ void replace_strings_first_pass(cudf::column_device_view input,
 {
   cudf::size_type nrows = input.size();
   cudf::size_type i     = blockIdx.x * blockDim.x + threadIdx.x;
+#ifdef MGPU_BUILD
+  cudf::bitmask_type active_mask = 0xffff'ffff'ffff'ffffull;
+#else
   uint32_t active_mask  = 0xffff'ffffu;
+#endif
   active_mask           = __ballot_sync(active_mask, i < nrows);
   auto const lane_id{threadIdx.x % cudf::detail::warp_size};
   uint32_t valid_sum{0};
@@ -154,10 +161,14 @@ __global__ void replace_strings_first_pass(cudf::column_device_view input,
       indices.data<cudf::size_type>()[i] = -1;
     }
 
-    uint32_t bitmask = __ballot_sync(active_mask, output_is_valid);
+    cudf::bitmask_type bitmask = __ballot_sync(active_mask, output_is_valid);
     if (0 == lane_id) {
       output_valid[cudf::word_index(i)] = bitmask;
+#ifdef MGPU_BUILD
+      valid_sum += __popcll(bitmask);
+#else
       valid_sum += __popc(bitmask);
+#endif
     }
 
     i += blockDim.x * gridDim.x;
@@ -205,7 +216,12 @@ __global__ void replace_strings_second_pass(cudf::column_device_view input,
     if (output_is_valid) {
       cudf::string_view output = (idx == -1) ? input.element<cudf::string_view>(i)
                                              : replacement.element<cudf::string_view>(idx);
+#ifdef MGPU_BUILD
+//   issue-12491 reference to __host__ function 'memcpy' in __global__ function. need check whether the func works
+      memcpy(strings.data<char>() + offsets.data<cudf::size_type>()[i],
+#else
       std::memcpy(strings.data<char>() + offsets.data<cudf::size_type>()[i],
+#endif
                   output.data(),
                   output.size_bytes());
     }
@@ -250,7 +266,11 @@ __global__ void replace_kernel(cudf::column_device_view input,
 
   cudf::size_type i = blockIdx.x * blockDim.x + threadIdx.x;
 
+#ifdef MGPU_BUILD
+  cudf::bitmask_type active_mask = 0xffff'ffff'ffff'ffffull;
+#else
   uint32_t active_mask = 0xffff'ffffu;
+#endif
   active_mask          = __ballot_sync(active_mask, i < nrows);
   auto const lane_id{threadIdx.x % cudf::detail::warp_size};
   uint32_t valid_sum{0};
@@ -273,10 +293,14 @@ __global__ void replace_kernel(cudf::column_device_view input,
 
     /* output valid counts calculations*/
     if (input_has_nulls or replacement_has_nulls) {
-      uint32_t bitmask = __ballot_sync(active_mask, output_is_valid);
+      cudf::bitmask_type bitmask = __ballot_sync(active_mask, output_is_valid);
       if (0 == lane_id) {
         output.set_mask_word(cudf::word_index(i), bitmask);
+#ifdef MGPU_BUILD
+        valid_sum += __popcll(bitmask);
+#else
         valid_sum += __popc(bitmask);
+#endif
       }
     }
 
@@ -413,12 +437,10 @@ std::unique_ptr<cudf::column> replace_kernel_forwarder::operator()<cudf::string_
     reinterpret_cast<cudf::bitmask_type*>(valid_bits.data()),
     valid_count);
 
-  std::unique_ptr<cudf::column> offsets = cudf::strings::detail::make_offsets_child_column(
+  auto [offsets, bytes] = cudf::detail::make_offsets_child_column(
     sizes_view.begin<int32_t>(), sizes_view.end<int32_t>(), stream, mr);
   auto offsets_view   = offsets->mutable_view();
   auto device_offsets = cudf::mutable_column_device_view::create(offsets_view, stream);
-  auto const bytes =
-    cudf::detail::get_value<int32_t>(offsets_view, offsets_view.size() - 1, stream);
 
   // Allocate chars array and output null mask
   cudf::size_type null_count = input_col.size() - valid_counter.value(stream);

@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2021-2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2021-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -117,22 +121,22 @@ void cufile_shim::modify_cufile_json() const
 
 void cufile_shim::load_cufile_lib()
 {
-  cf_lib = dlopen("libcufile.so", RTLD_LAZY | RTLD_LOCAL | RTLD_NODELETE);
-  CUDF_EXPECTS(cf_lib != nullptr, "Failed to load cuFile library");
-  driver_open = reinterpret_cast<decltype(driver_open)>(dlsym(cf_lib, "cuFileDriverOpen"));
-  CUDF_EXPECTS(driver_open != nullptr, "could not find cuFile cuFileDriverOpen symbol");
-  driver_close = reinterpret_cast<decltype(driver_close)>(dlsym(cf_lib, "cuFileDriverClose"));
-  CUDF_EXPECTS(driver_close != nullptr, "could not find cuFile cuFileDriverClose symbol");
+  cf_lib = dlopen("libmcfile.so", RTLD_LAZY | RTLD_LOCAL | RTLD_NODELETE);
+  CUDF_EXPECTS(cf_lib != nullptr, "Failed to load mcFile library");
+  driver_open = reinterpret_cast<decltype(driver_open)>(dlsym(cf_lib, "mcFileDriverOpen"));
+  CUDF_EXPECTS(driver_open != nullptr, "could not find mcFile mcFileDriverOpen symbol");
+  driver_close = reinterpret_cast<decltype(driver_close)>(dlsym(cf_lib, "mcFileDriverClose"));
+  CUDF_EXPECTS(driver_close != nullptr, "could not find mcFile mcFileDriverClose symbol");
   handle_register =
-    reinterpret_cast<decltype(handle_register)>(dlsym(cf_lib, "cuFileHandleRegister"));
-  CUDF_EXPECTS(handle_register != nullptr, "could not find cuFile cuFileHandleRegister symbol");
+    reinterpret_cast<decltype(handle_register)>(dlsym(cf_lib, "mcFileHandleRegister"));
+  CUDF_EXPECTS(handle_register != nullptr, "could not find mcFile mcFileHandleRegister symbol");
   handle_deregister =
-    reinterpret_cast<decltype(handle_deregister)>(dlsym(cf_lib, "cuFileHandleDeregister"));
-  CUDF_EXPECTS(handle_deregister != nullptr, "could not find cuFile cuFileHandleDeregister symbol");
-  read = reinterpret_cast<decltype(read)>(dlsym(cf_lib, "cuFileRead"));
-  CUDF_EXPECTS(read != nullptr, "could not find cuFile cuFileRead symbol");
-  write = reinterpret_cast<decltype(write)>(dlsym(cf_lib, "cuFileWrite"));
-  CUDF_EXPECTS(write != nullptr, "could not find cuFile cuFileWrite symbol");
+    reinterpret_cast<decltype(handle_deregister)>(dlsym(cf_lib, "mcFileHandleDeregister"));
+  CUDF_EXPECTS(handle_deregister != nullptr, "could not find mcFile mcFileHandleDeregister symbol");
+  read = reinterpret_cast<decltype(read)>(dlsym(cf_lib, "mcFileRead"));
+  CUDF_EXPECTS(read != nullptr, "could not find mcFile mcFileRead symbol");
+  write = reinterpret_cast<decltype(write)>(dlsym(cf_lib, "mcFileWrite"));
+  CUDF_EXPECTS(write != nullptr, "could not find mcFile mcFileWrite symbol");
 }
 
 cufile_shim::cufile_shim()
@@ -202,11 +206,11 @@ std::future<size_t> cufile_input_impl::read_async(size_t offset,
                                                   rmm::cuda_stream_view stream)
 {
   int device;
-  cudaGetDevice(&device);
+  CUDF_CUDA_TRY(cudaGetDevice(&device));
 
   auto read_slice = [device, gds_read = shim->read, file_handle = cf_file.handle()](
                       void* dst, size_t size, size_t offset) -> ssize_t {
-    cudaSetDevice(device);
+    CUDF_CUDA_TRY(cudaSetDevice(device));
     auto read_size = gds_read(file_handle, dst, size, offset, 0);
     CUDF_EXPECTS(read_size != -1, "cuFile error reading from a file");
     return read_size;
@@ -234,11 +238,11 @@ cufile_output_impl::cufile_output_impl(std::string const& filepath)
 std::future<void> cufile_output_impl::write_async(void const* data, size_t offset, size_t size)
 {
   int device;
-  cudaGetDevice(&device);
+  CUDF_CUDA_TRY(cudaGetDevice(&device));
 
   auto write_slice = [device, gds_write = shim->write, file_handle = cf_file.handle()](
                        void const* src, size_t size, size_t offset) -> void {
-    cudaSetDevice(device);
+    CUDF_CUDA_TRY(cudaSetDevice(device));
     auto write_size = gds_write(file_handle, src, size, offset, 0);
     CUDF_EXPECTS(write_size != -1 and write_size == static_cast<decltype(write_size)>(size),
                  "cuFile error writing to a file");

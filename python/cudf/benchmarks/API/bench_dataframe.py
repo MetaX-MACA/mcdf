@@ -1,3 +1,5 @@
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
 # Copyright (c) 2022, NVIDIA CORPORATION.
 
 """Benchmarks of DataFrame methods."""
@@ -12,10 +14,10 @@ from utils import benchmark_with_object
 
 
 @pytest.mark.parametrize("N", [100, 1_000_000])
-def bench_construction(benchmark, N):
+def bench_df_construction(benchmark, N):
     benchmark(cudf.DataFrame, {None: cupy.random.rand(N)})
 
-
+# failed on mgpu, skip now
 @benchmark_with_object(cls="dataframe", dtype="float", cols=6)
 @pytest.mark.parametrize(
     "expr", ["a+b", "a+b+c+d+e", "a / (sin(a) + cos(b)) * tanh(d*e*f)"]

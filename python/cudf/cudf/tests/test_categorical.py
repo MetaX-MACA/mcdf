@@ -1,4 +1,4 @@
-# Copyright (c) 2018-2022, NVIDIA CORPORATION.
+# Copyright (c) 2018-2023, NVIDIA CORPORATION.
 
 import operator
 import string
@@ -16,6 +16,7 @@ from cudf.testing._utils import (
     NUMERIC_TYPES,
     assert_eq,
     assert_exceptions_equal,
+    expect_warning_if,
 )
 
 
@@ -135,7 +136,6 @@ def test_categorical_compare_unordered():
         rfunc=operator.lt,
         lfunc_args_and_kwargs=([pdsr, pdsr],),
         rfunc_args_and_kwargs=([sr, sr],),
-        compare_error_message=False,
     )
 
 
@@ -181,7 +181,6 @@ def test_categorical_binary_add():
         rfunc=operator.add,
         lfunc_args_and_kwargs=([pdsr, pdsr],),
         rfunc_args_and_kwargs=([sr, sr],),
-        compare_error_message=False,
     )
 
 
@@ -259,7 +258,6 @@ def test_cat_series_binop_error():
         rfunc=operator.add,
         lfunc_args_and_kwargs=([pdf["a"], pdf["b"]],),
         rfunc_args_and_kwargs=([df["a"], df["b"]],),
-        compare_error_message=False,
     )
 
     # lhs is numerical
@@ -268,7 +266,6 @@ def test_cat_series_binop_error():
         rfunc=operator.add,
         lfunc_args_and_kwargs=([pdf["b"], pdf["a"]],),
         rfunc_args_and_kwargs=([df["b"], df["a"]],),
-        compare_error_message=False,
     )
 
 
@@ -375,8 +372,12 @@ def test_categorical_as_ordered(pd_str_cat, inplace):
     assert cd_sr.cat.ordered is False
     assert cd_sr.cat.ordered == pd_sr.cat.ordered
 
-    pd_sr_1 = pd_sr.cat.as_ordered(inplace=inplace)
-    cd_sr_1 = cd_sr.cat.as_ordered(inplace=inplace)
+    # pandas internally uses a deprecated call to set_ordered(inplace=inplace)
+    # inside as_ordered.
+    with pytest.warns(FutureWarning):
+        pd_sr_1 = pd_sr.cat.as_ordered(inplace=inplace)
+    with expect_warning_if(inplace, FutureWarning):
+        cd_sr_1 = cd_sr.cat.as_ordered(inplace=inplace)
     if inplace:
         pd_sr_1 = pd_sr
         cd_sr_1 = cd_sr
@@ -395,8 +396,12 @@ def test_categorical_as_unordered(pd_str_cat, inplace):
     assert cd_sr.cat.ordered is True
     assert cd_sr.cat.ordered == pd_sr.cat.ordered
 
-    pd_sr_1 = pd_sr.cat.as_unordered(inplace=inplace)
-    cd_sr_1 = cd_sr.cat.as_unordered(inplace=inplace)
+    # pandas internally uses a deprecated call to set_ordered(inplace=inplace)
+    # inside as_unordered.
+    with pytest.warns(FutureWarning):
+        pd_sr_1 = pd_sr.cat.as_unordered(inplace=inplace)
+    with expect_warning_if(inplace, FutureWarning):
+        cd_sr_1 = cd_sr.cat.as_unordered(inplace=inplace)
     if inplace:
         pd_sr_1 = pd_sr
         cd_sr_1 = cd_sr
@@ -530,7 +535,6 @@ def test_categorical_remove_categories(pd_str_cat, inplace):
             rfunc=cd_sr.cat.remove_categories,
             lfunc_args_and_kwargs=([["a", "d"]], {"inplace": inplace}),
             rfunc_args_and_kwargs=([["a", "d"]], {"inplace": inplace}),
-            expected_error_message="removals must all be in old categories",
         )
 
 
@@ -689,38 +693,59 @@ def test_categorical_dtype(categories, ordered):
     got = cudf.CategoricalDtype(categories=categories)
     assert_eq(expected, got)
 
-
-@pytest.mark.parametrize(
-    ("data", "expected"),
-    [
-        (cudf.Series([1]), np.uint8),
-        (cudf.Series([1, None]), np.uint8),
-        (cudf.Series(np.arange(np.iinfo(np.int8).max)), np.uint8),
-        (
-            cudf.Series(np.append(np.arange(np.iinfo(np.int8).max), [None])),
-            np.uint8,
-        ),
-        (cudf.Series(np.arange(np.iinfo(np.int16).max)), np.uint16),
-        (
-            cudf.Series(np.append(np.arange(np.iinfo(np.int16).max), [None])),
-            np.uint16,
-        ),
-        (cudf.Series(np.arange(np.iinfo(np.uint8).max)), np.uint8),
-        (
-            cudf.Series(np.append(np.arange(np.iinfo(np.uint8).max), [None])),
-            np.uint8,
-        ),
-        (cudf.Series(np.arange(np.iinfo(np.uint16).max)), np.uint16),
-        (
-            cudf.Series(np.append(np.arange(np.iinfo(np.uint16).max), [None])),
-            np.uint16,
-        ),
-    ],
-)
-def test_astype_dtype(data, expected):
-    got = data.astype("category").cat.codes.dtype
-    np.testing.assert_equal(got, expected)
-
+import os
+if os.getenv("MGPU_DOWNSIZE") is not None:
+    @pytest.mark.parametrize(
+        ("data", "expected"),
+        [
+            (cudf.Series([1]), np.uint8),
+            (cudf.Series([1, None]), np.uint8),
+            (cudf.Series(np.arange(np.iinfo(np.int8).max)), np.uint8),
+            (
+                cudf.Series(np.append(np.arange(np.iinfo(np.int8).max), [None])),
+                np.uint8,
+            ),
+            (cudf.Series(np.arange(np.iinfo(np.uint8).max)), np.uint8),
+            (
+                cudf.Series(np.append(np.arange(np.iinfo(np.uint8).max), [None])),
+                np.uint8,
+            ),
+        ],
+    )
+    def test_astype_dtype(data, expected):
+        got = data.astype("category").cat.codes.dtype
+        np.testing.assert_equal(got, expected)
+else:
+    @pytest.mark.parametrize(
+        ("data", "expected"),
+        [
+            (cudf.Series([1]), np.uint8),
+            (cudf.Series([1, None]), np.uint8),
+            (cudf.Series(np.arange(np.iinfo(np.int8).max)), np.uint8),
+            (
+                cudf.Series(np.append(np.arange(np.iinfo(np.int8).max), [None])),
+                np.uint8,
+            ),
+            (cudf.Series(np.arange(np.iinfo(np.int16).max)), np.uint16),
+            (
+                cudf.Series(np.append(np.arange(np.iinfo(np.int16).max), [None])),
+                np.uint16,
+            ),
+            (cudf.Series(np.arange(np.iinfo(np.uint8).max)), np.uint8),
+            (
+                cudf.Series(np.append(np.arange(np.iinfo(np.uint8).max), [None])),
+                np.uint8,
+            ),
+            (cudf.Series(np.arange(np.iinfo(np.uint16).max)), np.uint16),
+            (
+                cudf.Series(np.append(np.arange(np.iinfo(np.uint16).max), [None])),
+                np.uint16,
+            ),
+        ],
+    )
+    def test_astype_dtype(data, expected):
+        got = data.astype("category").cat.codes.dtype
+        np.testing.assert_equal(got, expected)
 
 @pytest.mark.parametrize(
     "data,add",
@@ -774,7 +799,6 @@ def test_add_categories_error(data, add):
         gds.cat.add_categories,
         ([add],),
         ([add],),
-        compare_error_message=False,
     )
 
 

@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -60,7 +64,12 @@ struct is_unique_iterator_fn {
   {
   }
 
+#ifdef MGPU_BUILD
+//  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ size_type operator()(size_type i) const
+#else
   __device__ size_type operator()(size_type i) const
+#endif
   {
     auto const is_input_countable =
       !nulls || (null_handling == null_policy::INCLUDE || v.is_valid_nocheck(i));

@@ -8,7 +8,7 @@ import cupy as cp
 import numpy as np
 import pytest
 
-import rmm  # noqa: F401
+import rmmx  # noqa: F401
 
 import cudf
 from cudf.testing._utils import assert_eq

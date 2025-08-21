@@ -3,7 +3,7 @@
 from libc.stdint cimport int32_t
 from libcpp.pair cimport pair
 
-from rmm._lib.device_buffer cimport device_buffer
+from rmmx._lib.device_buffer cimport device_buffer
 
 from cudf._lib.cpp.column.column_view cimport column_view
 from cudf._lib.cpp.table.table_view cimport table_view

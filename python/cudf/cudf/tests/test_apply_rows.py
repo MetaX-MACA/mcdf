@@ -6,6 +6,11 @@ import cudf
 from cudf.core.column import column
 from cudf.testing._utils import assert_eq, gen_rand_series
 
+import os
+_mgpu_downsize = os.getenv("MGPU_DOWNSIZE")
+if _mgpu_downsize is not None:
+    _mgpu_downsize = True
+
 
 def _kernel_multiply(a, b, out):
     for i, (x, y) in enumerate(zip(a, b)):
@@ -16,7 +21,10 @@ def _kernel_multiply(a, b, out):
 @pytest.mark.parametrize("has_nulls", [False, True])
 @pytest.mark.parametrize("pessimistic", [False, True])
 def test_dataframe_apply_rows(dtype, has_nulls, pessimistic):
-    count = 1000
+    if _mgpu_downsize:
+        count = 20
+    else:
+        count = 1000
     gdf_series_a = gen_rand_series(dtype, count, has_nulls=has_nulls)
     gdf_series_b = gen_rand_series(dtype, count, has_nulls=has_nulls)
     gdf_series_c = gen_rand_series(dtype, count, has_nulls=has_nulls)

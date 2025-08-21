@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -441,7 +445,12 @@ std::unique_ptr<cudf::column> create_random_column(data_profile const& profile,
 
 struct valid_or_zero {
   template <typename T>
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ T operator()(thrust::tuple<T, bool> len_valid) const
+#else
   __device__ T operator()(thrust::tuple<T, bool> len_valid) const
+#endif
   {
     return thrust::get<1>(len_valid) ? thrust::get<0>(len_valid) : T{0};
   }
@@ -875,7 +884,7 @@ std::vector<cudf::type_id> get_type_or_group(int32_t id)
   std::vector<cudf::type_id> types;
   for (int type_int = 0; type_int < static_cast<int32_t>(cudf::type_id::NUM_TYPE_IDS); ++type_int) {
     auto const type = static_cast<cudf::type_id>(type_int);
-    if (type != cudf::type_id::EMPTY && fn(cudf::data_type(type))) types.push_back(type);
+    if (type != cudf::type_id::EMPTY && type != cudf::type_id::DECIMAL128 && fn(cudf::data_type(type))) types.push_back(type);
   }
   return types;
 }

@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -65,14 +69,14 @@ void device_memset_async(JNIEnv *env, rmm::device_buffer &buf, char value) {
 
 extern "C" {
 
-JNIEXPORT jobject JNICALL Java_ai_rapids_cudf_Cuda_memGetInfo(JNIEnv *env, jclass clazz) {
+JNIEXPORT jobject JNICALL Java_ai_mxmap_cudf_Cuda_memGetInfo(JNIEnv *env, jclass clazz) {
   try {
     cudf::jni::auto_set_device(env);
 
     size_t free, total;
     CUDF_CUDA_TRY(cudaMemGetInfo(&free, &total));
 
-    jclass info_class = env->FindClass("Lai/rapids/cudf/CudaMemInfo;");
+    jclass info_class = env->FindClass("Lai/mxmap/cudf/CudaMemInfo;");
     if (info_class == NULL) {
       return NULL;
     }
@@ -90,7 +94,7 @@ JNIEXPORT jobject JNICALL Java_ai_rapids_cudf_Cuda_memGetInfo(JNIEnv *env, jclas
   CATCH_STD(env, nullptr);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Cuda_hostAllocPinned(JNIEnv *env, jclass, jlong size) {
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Cuda_hostAllocPinned(JNIEnv *env, jclass, jlong size) {
   try {
     cudf::jni::auto_set_device(env);
     void *ret = nullptr;
@@ -100,7 +104,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Cuda_hostAllocPinned(JNIEnv *env, jc
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_freePinned(JNIEnv *env, jclass, jlong ptr) {
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Cuda_freePinned(JNIEnv *env, jclass, jlong ptr) {
   try {
     cudf::jni::auto_set_device(env);
     CUDF_CUDA_TRY(cudaFreeHost(reinterpret_cast<void *>(ptr)));
@@ -108,7 +112,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_freePinned(JNIEnv *env, jclass, 
   CATCH_STD(env, );
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_memset(JNIEnv *env, jclass, jlong dst, jbyte value,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Cuda_memset(JNIEnv *env, jclass, jlong dst, jbyte value,
                                                        jlong count, jint kind) {
   JNI_NULL_CHECK(env, dst, "dst memory pointer is null", );
   try {
@@ -119,7 +123,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_memset(JNIEnv *env, jclass, jlon
   CATCH_STD(env, );
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_asyncMemset(JNIEnv *env, jclass, jlong dst,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Cuda_asyncMemset(JNIEnv *env, jclass, jlong dst,
                                                             jbyte value, jlong count, jint kind) {
   JNI_NULL_CHECK(env, dst, "dst memory pointer is null", );
   try {
@@ -129,7 +133,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_asyncMemset(JNIEnv *env, jclass,
   CATCH_STD(env, );
 }
 
-JNIEXPORT jint JNICALL Java_ai_rapids_cudf_Cuda_getDevice(JNIEnv *env, jclass) {
+JNIEXPORT jint JNICALL Java_ai_mxmap_cudf_Cuda_getDevice(JNIEnv *env, jclass) {
   try {
     cudf::jni::auto_set_device(env);
     jint dev;
@@ -139,7 +143,7 @@ JNIEXPORT jint JNICALL Java_ai_rapids_cudf_Cuda_getDevice(JNIEnv *env, jclass) {
   CATCH_STD(env, -2);
 }
 
-JNIEXPORT jint JNICALL Java_ai_rapids_cudf_Cuda_getDeviceCount(JNIEnv *env, jclass) {
+JNIEXPORT jint JNICALL Java_ai_mxmap_cudf_Cuda_getDeviceCount(JNIEnv *env, jclass) {
   try {
     cudf::jni::auto_set_device(env);
     jint count;
@@ -149,7 +153,7 @@ JNIEXPORT jint JNICALL Java_ai_rapids_cudf_Cuda_getDeviceCount(JNIEnv *env, jcla
   CATCH_STD(env, -2);
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_setDevice(JNIEnv *env, jclass, jint dev) {
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Cuda_setDevice(JNIEnv *env, jclass, jint dev) {
   try {
     if (Cudf_device != cudaInvalidDeviceId && dev != Cudf_device) {
       cudf::jni::throw_java_exception(env, cudf::jni::CUDF_ERROR_CLASS,
@@ -160,14 +164,14 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_setDevice(JNIEnv *env, jclass, j
   CATCH_STD(env, );
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_autoSetDevice(JNIEnv *env, jclass, jint dev) {
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Cuda_autoSetDevice(JNIEnv *env, jclass, jint dev) {
   try {
     cudf::jni::auto_set_device(env);
   }
   CATCH_STD(env, );
 }
 
-JNIEXPORT jint JNICALL Java_ai_rapids_cudf_Cuda_getDriverVersion(JNIEnv *env, jclass) {
+JNIEXPORT jint JNICALL Java_ai_mxmap_cudf_Cuda_getDriverVersion(JNIEnv *env, jclass) {
   try {
     cudf::jni::auto_set_device(env);
     jint driver_version;
@@ -177,7 +181,7 @@ JNIEXPORT jint JNICALL Java_ai_rapids_cudf_Cuda_getDriverVersion(JNIEnv *env, jc
   CATCH_STD(env, -2);
 }
 
-JNIEXPORT jint JNICALL Java_ai_rapids_cudf_Cuda_getRuntimeVersion(JNIEnv *env, jclass) {
+JNIEXPORT jint JNICALL Java_ai_mxmap_cudf_Cuda_getRuntimeVersion(JNIEnv *env, jclass) {
   try {
     cudf::jni::auto_set_device(env);
     jint runtime_version;
@@ -187,7 +191,7 @@ JNIEXPORT jint JNICALL Java_ai_rapids_cudf_Cuda_getRuntimeVersion(JNIEnv *env, j
   CATCH_STD(env, -2);
 }
 
-JNIEXPORT jint JNICALL Java_ai_rapids_cudf_Cuda_getNativeComputeMode(JNIEnv *env, jclass) {
+JNIEXPORT jint JNICALL Java_ai_mxmap_cudf_Cuda_getNativeComputeMode(JNIEnv *env, jclass) {
   try {
     cudf::jni::auto_set_device(env);
     int device;
@@ -199,7 +203,7 @@ JNIEXPORT jint JNICALL Java_ai_rapids_cudf_Cuda_getNativeComputeMode(JNIEnv *env
   CATCH_STD(env, -2);
 }
 
-JNIEXPORT jint JNICALL Java_ai_rapids_cudf_Cuda_getComputeCapabilityMajor(JNIEnv *env, jclass) {
+JNIEXPORT jint JNICALL Java_ai_mxmap_cudf_Cuda_getComputeCapabilityMajor(JNIEnv *env, jclass) {
   try {
     cudf::jni::auto_set_device(env);
     int device;
@@ -212,7 +216,7 @@ JNIEXPORT jint JNICALL Java_ai_rapids_cudf_Cuda_getComputeCapabilityMajor(JNIEnv
   CATCH_STD(env, -2);
 }
 
-JNIEXPORT jint JNICALL Java_ai_rapids_cudf_Cuda_getComputeCapabilityMinor(JNIEnv *env, jclass) {
+JNIEXPORT jint JNICALL Java_ai_mxmap_cudf_Cuda_getComputeCapabilityMinor(JNIEnv *env, jclass) {
   try {
     cudf::jni::auto_set_device(env);
     int device;
@@ -225,7 +229,7 @@ JNIEXPORT jint JNICALL Java_ai_rapids_cudf_Cuda_getComputeCapabilityMinor(JNIEnv
   CATCH_STD(env, -2);
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_freeZero(JNIEnv *env, jclass) {
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Cuda_freeZero(JNIEnv *env, jclass) {
   try {
     cudf::jni::auto_set_device(env);
     CUDF_CUDA_TRY(cudaFree(0));
@@ -233,7 +237,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_freeZero(JNIEnv *env, jclass) {
   CATCH_STD(env, );
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Cuda_createStream(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Cuda_createStream(JNIEnv *env, jclass,
                                                               jboolean isNonBlocking) {
   try {
     cudf::jni::auto_set_device(env);
@@ -245,7 +249,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Cuda_createStream(JNIEnv *env, jclas
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_destroyStream(JNIEnv *env, jclass, jlong jstream) {
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Cuda_destroyStream(JNIEnv *env, jclass, jlong jstream) {
   try {
     cudf::jni::auto_set_device(env);
     auto stream = reinterpret_cast<cudaStream_t>(jstream);
@@ -254,7 +258,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_destroyStream(JNIEnv *env, jclas
   CATCH_STD(env, );
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_streamWaitEvent(JNIEnv *env, jclass, jlong jstream,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Cuda_streamWaitEvent(JNIEnv *env, jclass, jlong jstream,
                                                                 jlong jevent) {
   try {
     cudf::jni::auto_set_device(env);
@@ -265,7 +269,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_streamWaitEvent(JNIEnv *env, jcl
   CATCH_STD(env, );
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_streamSynchronize(JNIEnv *env, jclass,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Cuda_streamSynchronize(JNIEnv *env, jclass,
                                                                   jlong jstream) {
   try {
     cudf::jni::auto_set_device(env);
@@ -275,7 +279,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_streamSynchronize(JNIEnv *env, j
   CATCH_STD(env, );
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Cuda_createEvent(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Cuda_createEvent(JNIEnv *env, jclass,
                                                              jboolean enableTiming,
                                                              jboolean blockingSync) {
   try {
@@ -294,7 +298,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Cuda_createEvent(JNIEnv *env, jclass
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_destroyEvent(JNIEnv *env, jclass, jlong jevent) {
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Cuda_destroyEvent(JNIEnv *env, jclass, jlong jevent) {
   try {
     cudf::jni::auto_set_device(env);
     auto event = reinterpret_cast<cudaEvent_t>(jevent);
@@ -303,7 +307,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_destroyEvent(JNIEnv *env, jclass
   CATCH_STD(env, );
 }
 
-JNIEXPORT jboolean JNICALL Java_ai_rapids_cudf_Cuda_eventQuery(JNIEnv *env, jclass, jlong jevent) {
+JNIEXPORT jboolean JNICALL Java_ai_mxmap_cudf_Cuda_eventQuery(JNIEnv *env, jclass, jlong jevent) {
   try {
     cudf::jni::auto_set_device(env);
     auto event = reinterpret_cast<cudaEvent_t>(jevent);
@@ -319,7 +323,7 @@ JNIEXPORT jboolean JNICALL Java_ai_rapids_cudf_Cuda_eventQuery(JNIEnv *env, jcla
   return false;
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_eventRecord(JNIEnv *env, jclass, jlong jevent,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Cuda_eventRecord(JNIEnv *env, jclass, jlong jevent,
                                                             jlong jstream) {
   try {
     cudf::jni::auto_set_device(env);
@@ -330,7 +334,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_eventRecord(JNIEnv *env, jclass,
   CATCH_STD(env, );
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_eventSynchronize(JNIEnv *env, jclass,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Cuda_eventSynchronize(JNIEnv *env, jclass,
                                                                  jlong jevent) {
   try {
     cudf::jni::auto_set_device(env);
@@ -340,7 +344,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_eventSynchronize(JNIEnv *env, jc
   CATCH_STD(env, );
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_memcpyOnStream(JNIEnv *env, jclass, jlong jdst,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Cuda_memcpyOnStream(JNIEnv *env, jclass, jlong jdst,
                                                                jlong jsrc, jlong count, jint jkind,
                                                                jlong jstream) {
   if (count == 0) {
@@ -360,7 +364,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_memcpyOnStream(JNIEnv *env, jcla
   CATCH_STD(env, );
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_asyncMemcpyOnStream(JNIEnv *env, jclass, jlong jdst,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Cuda_asyncMemcpyOnStream(JNIEnv *env, jclass, jlong jdst,
                                                                     jlong jsrc, jlong count,
                                                                     jint jkind, jlong jstream) {
   if (count == 0) {
@@ -379,7 +383,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_asyncMemcpyOnStream(JNIEnv *env,
   CATCH_STD(env, );
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_profilerStart(JNIEnv *env, jclass clazz) {
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Cuda_profilerStart(JNIEnv *env, jclass clazz) {
 #ifdef CUDF_JNI_ENABLE_PROFILING
   try {
     cudaProfilerStart();
@@ -391,7 +395,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_profilerStart(JNIEnv *env, jclas
 #endif
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_profilerStop(JNIEnv *env, jclass clazz) {
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Cuda_profilerStop(JNIEnv *env, jclass clazz) {
 #ifdef CUDF_JNI_ENABLE_PROFILING
   try {
     cudaProfilerStop();
@@ -403,7 +407,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_profilerStop(JNIEnv *env, jclass
 #endif
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Cuda_deviceSynchronize(JNIEnv *env, jclass clazz) {
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Cuda_deviceSynchronize(JNIEnv *env, jclass clazz) {
   try {
     cudf::jni::auto_set_device(env);
     CUDF_CUDA_TRY(cudaDeviceSynchronize());

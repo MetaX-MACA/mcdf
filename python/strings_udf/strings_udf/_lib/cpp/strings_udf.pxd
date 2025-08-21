@@ -8,7 +8,7 @@ from libcpp.vector cimport vector
 from cudf._lib.cpp.column.column cimport column
 from cudf._lib.cpp.column.column_view cimport column_view
 from cudf._lib.cpp.types cimport size_type
-from rmm._lib.device_buffer cimport DeviceBuffer, device_buffer
+from rmmx._lib.device_buffer cimport DeviceBuffer, device_buffer
 
 
 cdef extern from "cudf/strings/udf/udf_string.hpp" namespace \

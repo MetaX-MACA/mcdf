@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -39,8 +43,14 @@ std::unique_ptr<table> reverse(table_view const& source_table,
                                rmm::mr::device_memory_resource* mr)
 {
   size_type num_rows = source_table.num_rows();
+    //  issue-11483 not fixed now. add __host __ temp for build
   auto elements =
+#ifdef MGPU_BUILD
+//  issue-11483 not fixed now. add __host __ temp for build
+    make_counting_transform_iterator(0, [num_rows]__host__ __device__(auto i) { return num_rows - i - 1; });
+#else
     make_counting_transform_iterator(0, [num_rows] __device__(auto i) { return num_rows - i - 1; });
+#endif
   auto elements_end = elements + source_table.num_rows();
 
   return gather(source_table, elements, elements_end, out_of_bounds_policy::DONT_CHECK, stream, mr);

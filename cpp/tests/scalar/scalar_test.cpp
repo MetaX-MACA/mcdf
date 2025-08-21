@@ -35,7 +35,12 @@ TYPED_TEST_SUITE(TypedScalarTestWithoutFixedPoint, cudf::test::FixedWidthTypesWi
 TYPED_TEST(TypedScalarTest, DefaultValidity)
 {
   using Type = cudf::device_storage_type_t<TypeParam>;
+#ifdef MGPU_BUILD
+// 7 int ->TypeParam->Type value. decimal is a class. convert from a class to int  is not UB.
+  Type value = cudf::test::make_type_param_scalar<Type>(7);
+#else
   Type value = cudf::test::make_type_param_scalar<TypeParam>(7);
+#endif
   cudf::scalar_type_t<TypeParam> s(value);
 
   EXPECT_TRUE(s.is_valid());
@@ -73,7 +78,11 @@ TYPED_TEST(TypedScalarTestWithoutFixedPoint, SetNull)
 TYPED_TEST(TypedScalarTest, CopyConstructor)
 {
   using Type = cudf::device_storage_type_t<TypeParam>;
+#ifdef MGPU_BUILD
+  Type value = cudf::test::make_type_param_scalar<Type>(8);
+#else
   Type value = cudf::test::make_type_param_scalar<TypeParam>(8);
+#endif
   cudf::scalar_type_t<TypeParam> s(value);
   auto s2 = s;
 

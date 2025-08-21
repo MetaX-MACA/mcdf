@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -40,6 +44,82 @@
 #include <cudf/wrappers/timestamps.hpp>
 #include <type_traits>
 
+namespace  cudf{
+
+template <typename T, typename BinaryOp>
+std::enable_if_t<cudf::is_numeric<T>(), T> __forceinline__ __device__
+genericAtomicOperation(T* address, T const& update_value, BinaryOp op);
+// template <typename T, typename BinaryOp>
+// __forceinline__  __device__
+// T genericAtomicOperation(T* address, T const & update_value, BinaryOp op);
+
+// template <typename BinaryOp>
+// __forceinline__  __device__
+// cudf::bool8 genericAtomicOperation(cudf::bool8* address, cudf::bool8 const & update_value, BinaryOp op);
+}
+
+/**
+ * @brief Overloads for `atomicAnd`
+ * reads the `old` located at the `address` in global or shared memory,
+ * computes (old & val), and stores the result back to memory at the same
+ * address. These three operations are performed in one atomic transaction.
+ *
+ * The supported types for `atomicAnd` are:
+ *   singed/unsigned integer 8/16/32/64 bits
+ * Cuda natively supports `sint32`, `uint32`, `sint64`, `uint64`.
+ *
+ * @param[in] address The address of old value in global or shared memory
+ * @param[in] val The value to be computed
+ *
+ * @returns The old value at `address`
+ */
+template <typename T, std::enable_if_t<std::is_integral_v<T>, T>* = nullptr>
+__forceinline__ __device__ T atomicAnd(T* address, T val)
+{
+  return cudf::genericAtomicOperation(address, val, cudf::DeviceAnd{});
+}
+
+/**
+ * @brief Overloads for `atomicOr`
+ * reads the `old` located at the `address` in global or shared memory,
+ * computes (old | val), and stores the result back to memory at the same
+ * address. These three operations are performed in one atomic transaction.
+ *
+ * The supported types for `atomicOr` are:
+ *   singed/unsigned integer 8/16/32/64 bits
+ * Cuda natively supports `sint32`, `uint32`, `sint64`, `uint64`.
+ *
+ * @param[in] address The address of old value in global or shared memory
+ * @param[in] val The value to be computed
+ *
+ * @returns The old value at `address`
+ */
+template <typename T, std::enable_if_t<std::is_integral_v<T>, T>* = nullptr>
+__forceinline__ __device__ T atomicOr(T* address, T val)
+{
+  return cudf::genericAtomicOperation(address, val, cudf::DeviceOr{});
+}
+
+/**
+ * @brief Overloads for `atomicXor`
+ * reads the `old` located at the `address` in global or shared memory,
+ * computes (old ^ val), and stores the result back to memory at the same
+ * address. These three operations are performed in one atomic transaction.
+ *
+ * The supported types for `atomicXor` are:
+ *   singed/unsigned integer 8/16/32/64 bits
+ * Cuda natively supports `sint32`, `uint32`, `sint64`, `uint64`.
+ *
+ * @param[in] address The address of old value in global or shared memory
+ * @param[in] val The value to be computed
+ *
+ * @returns The old value at `address`
+ */
+template <typename T, std::enable_if_t<std::is_integral_v<T>, T>* = nullptr>
+__forceinline__ __device__ T atomicXor(T* address, T val)
+{
+  return cudf::genericAtomicOperation(address, val, cudf::DeviceXor{});
+}
 namespace cudf {
 namespace detail {
 
@@ -316,7 +396,8 @@ struct typesAtomicCASImpl;
 
 template <typename T>
 struct typesAtomicCASImpl<T, 1> {
-  __forceinline__ __device__ T operator()(T* addr, T const& compare, T const& update_value)
+  // issue-19081 workaround forceinline will make some error code. need more check. use 19572 to track
+  __noinline__ __device__ T operator()(T* addr, T const& compare, T const& update_value)
   {
     using T_int = unsigned int;
 
@@ -441,7 +522,8 @@ genericAtomicOperation(T* address, T const& update_value, BinaryOp op)
   // Use the underlying representation's type to apply operation for the cudf::detail::timestamp
   auto update_value_rep = update_value.time_since_epoch().count();
   auto fun              = cudf::detail::genericAtomicOperationImpl<R, BinaryOp>{};
-  return T{T::duration(fun(reinterpret_cast<R*>(address), update_value_rep, op))};
+  // mgpu missing 'typename' prior to dependent type name 'time_point<system_clock, duration<int, ratio<86400, 1>>>::duration'
+  return T{typename T::duration(fun(reinterpret_cast<R*>(address), update_value_rep, op))};
 }
 
 // specialization for cudf::detail::duration types
@@ -599,65 +681,65 @@ __forceinline__ __device__ T atomicCAS(T* address, T compare, T val)
   return cudf::detail::typesAtomicCASImpl<T>()(address, compare, val);
 }
 
-/**
- * @brief Overloads for `atomicAnd`
- * reads the `old` located at the `address` in global or shared memory,
- * computes (old & val), and stores the result back to memory at the same
- * address. These three operations are performed in one atomic transaction.
- *
- * The supported types for `atomicAnd` are:
- *   singed/unsigned integer 8/16/32/64 bits
- * Cuda natively supports `sint32`, `uint32`, `sint64`, `uint64`.
- *
- * @param[in] address The address of old value in global or shared memory
- * @param[in] val The value to be computed
- *
- * @returns The old value at `address`
- */
-template <typename T, std::enable_if_t<std::is_integral_v<T>, T>* = nullptr>
-__forceinline__ __device__ T atomicAnd(T* address, T val)
-{
-  return cudf::genericAtomicOperation(address, val, cudf::DeviceAnd{});
-}
+// /**
+//  * @brief Overloads for `atomicAnd`
+//  * reads the `old` located at the `address` in global or shared memory,
+//  * computes (old & val), and stores the result back to memory at the same
+//  * address. These three operations are performed in one atomic transaction.
+//  *
+//  * The supported types for `atomicAnd` are:
+//  *   singed/unsigned integer 8/16/32/64 bits
+//  * Cuda natively supports `sint32`, `uint32`, `sint64`, `uint64`.
+//  *
+//  * @param[in] address The address of old value in global or shared memory
+//  * @param[in] val The value to be computed
+//  *
+//  * @returns The old value at `address`
+//  */
+// template <typename T, std::enable_if_t<std::is_integral_v<T>, T>* = nullptr>
+// __forceinline__ __device__ T atomicAnd(T* address, T val)
+// {
+//   return cudf::genericAtomicOperation(address, val, cudf::DeviceAnd{});
+// }
 
-/**
- * @brief Overloads for `atomicOr`
- * reads the `old` located at the `address` in global or shared memory,
- * computes (old | val), and stores the result back to memory at the same
- * address. These three operations are performed in one atomic transaction.
- *
- * The supported types for `atomicOr` are:
- *   singed/unsigned integer 8/16/32/64 bits
- * Cuda natively supports `sint32`, `uint32`, `sint64`, `uint64`.
- *
- * @param[in] address The address of old value in global or shared memory
- * @param[in] val The value to be computed
- *
- * @returns The old value at `address`
- */
-template <typename T, std::enable_if_t<std::is_integral_v<T>, T>* = nullptr>
-__forceinline__ __device__ T atomicOr(T* address, T val)
-{
-  return cudf::genericAtomicOperation(address, val, cudf::DeviceOr{});
-}
+// /**
+//  * @brief Overloads for `atomicOr`
+//  * reads the `old` located at the `address` in global or shared memory,
+//  * computes (old | val), and stores the result back to memory at the same
+//  * address. These three operations are performed in one atomic transaction.
+//  *
+//  * The supported types for `atomicOr` are:
+//  *   singed/unsigned integer 8/16/32/64 bits
+//  * Cuda natively supports `sint32`, `uint32`, `sint64`, `uint64`.
+//  *
+//  * @param[in] address The address of old value in global or shared memory
+//  * @param[in] val The value to be computed
+//  *
+//  * @returns The old value at `address`
+//  */
+// template <typename T, std::enable_if_t<std::is_integral_v<T>, T>* = nullptr>
+// __forceinline__ __device__ T atomicOr(T* address, T val)
+// {
+//   return cudf::genericAtomicOperation(address, val, cudf::DeviceOr{});
+// }
 
-/**
- * @brief Overloads for `atomicXor`
- * reads the `old` located at the `address` in global or shared memory,
- * computes (old ^ val), and stores the result back to memory at the same
- * address. These three operations are performed in one atomic transaction.
- *
- * The supported types for `atomicXor` are:
- *   singed/unsigned integer 8/16/32/64 bits
- * Cuda natively supports `sint32`, `uint32`, `sint64`, `uint64`.
- *
- * @param[in] address The address of old value in global or shared memory
- * @param[in] val The value to be computed
- *
- * @returns The old value at `address`
- */
-template <typename T, std::enable_if_t<std::is_integral_v<T>, T>* = nullptr>
-__forceinline__ __device__ T atomicXor(T* address, T val)
-{
-  return cudf::genericAtomicOperation(address, val, cudf::DeviceXor{});
-}
+// /**
+//  * @brief Overloads for `atomicXor`
+//  * reads the `old` located at the `address` in global or shared memory,
+//  * computes (old ^ val), and stores the result back to memory at the same
+//  * address. These three operations are performed in one atomic transaction.
+//  *
+//  * The supported types for `atomicXor` are:
+//  *   singed/unsigned integer 8/16/32/64 bits
+//  * Cuda natively supports `sint32`, `uint32`, `sint64`, `uint64`.
+//  *
+//  * @param[in] address The address of old value in global or shared memory
+//  * @param[in] val The value to be computed
+//  *
+//  * @returns The old value at `address`
+//  */
+// template <typename T, std::enable_if_t<std::is_integral_v<T>, T>* = nullptr>
+// __forceinline__ __device__ T atomicXor(T* address, T val)
+// {
+//   return cudf::genericAtomicOperation(address, val, cudf::DeviceXor{});
+// }

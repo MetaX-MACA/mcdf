@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -73,7 +77,10 @@ static __device__ void LoadNonNullIndices(volatile dictinit_state_s* s,
 {
   if (t == 0) { s->nnz = 0; }
   for (uint32_t i = 0; i < s->chunk.num_rows; i += block_size) {
-    const uint32_t* valid_map = s->chunk.leaf_column->null_mask();
+// issue-12493 mgpu use 64 per warp
+// MGPU_32_WAPR_TEMP. cast bitmask to 32bit for mgpu.
+// one thread handle 32bit bitmask. valid map idx will jump 64bit .so change to 32bit for correspond to 32. 64/64 occupied in mgpu warp.
+    const uint32_t * valid_map = reinterpret_cast<const uint32_t*>(s->chunk.leaf_column->null_mask());
     auto column_offset        = s->chunk.leaf_column->offset();
     uint32_t is_valid, nz_pos;
     if (t < block_size / 32) {
@@ -84,12 +91,14 @@ static __device__ void LoadNonNullIndices(volatile dictinit_state_s* s,
         auto const chunk_end = s->chunk.start_row + s->chunk.num_rows;
 
         auto const valid_map_idx = (row + column_offset) / 32;
+// issue-12493 mgpu use 64 per warp
         uint32_t valid           = (row < chunk_end) ? valid_map[valid_map_idx] : 0;
 
         auto const rows_in_next_word = (row + column_offset) & 0x1f;
         if (rows_in_next_word != 0) {
           auto const rows_in_current_word = 32 - rows_in_next_word;
           // Read next word if any rows are within the chunk
+// issue-12493 mgpu use 64 per warp
           uint32_t const valid_next =
             (row + rows_in_current_word < chunk_end) ? valid_map[valid_map_idx + 1] : 0;
           valid = __funnelshift_r(valid, valid_next, rows_in_next_word);

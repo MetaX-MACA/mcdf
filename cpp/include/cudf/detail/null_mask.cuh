@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2021-2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2021-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -87,7 +91,12 @@ __global__ void offset_bitmask_binop(Binop op,
     }
 
     destination[destination_word_index] = destination_word;
+#ifdef MGPU_BUILD
+//  popc is 32bit. mgpu is 64bit.
+    thread_count += __popcll(destination_word);
+#else
     thread_count += __popc(destination_word);
+#endif
   }
 
   // Subtract any slack bits from the last word
@@ -96,7 +105,12 @@ __global__ void offset_bitmask_binop(Binop op,
     size_type const num_slack_bits = word_size - (last_bit_index % word_size) - 1;
     if (num_slack_bits > 0) {
       size_type const word_index = cudf::word_index(last_bit_index);
+#ifdef MGPU_BUILD
+//  popc is 32bit. mgpu is 64bit.
+      thread_count -= __popcll(destination[word_index] & set_most_significant_bits(num_slack_bits));
+#else
       thread_count -= __popc(destination[word_index] & set_most_significant_bits(num_slack_bits));
+#endif
     }
   }
 
@@ -169,11 +183,11 @@ size_type inplace_bitmask_binop(Binop op,
   rmm::device_uvector<size_type> d_begin_bits(masks_begin_bits.size(), stream, mr);
 
   CUDF_CUDA_TRY(cudaMemcpyAsync(
-    d_masks.data(), masks.data(), masks.size_bytes(), cudaMemcpyHostToDevice, stream.value()));
+    d_masks.data(), masks.data(), masks.size_bytes(), cudaMemcpyDefault, stream.value()));
   CUDF_CUDA_TRY(cudaMemcpyAsync(d_begin_bits.data(),
                                 masks_begin_bits.data(),
                                 masks_begin_bits.size_bytes(),
-                                cudaMemcpyHostToDevice,
+                                cudaMemcpyDefault,
                                 stream.value()));
 
   auto constexpr block_size = 256;
@@ -233,7 +247,12 @@ __global__ void subtract_set_bits_range_boundaries_kernel(bitmask_type const* bi
     if (first_num_slack_bits > 0) {
       bitmask_type const word       = bitmask[word_index(first_bit_index)];
       bitmask_type const slack_mask = set_least_significant_bits(first_num_slack_bits);
+#ifdef MGPU_BUILD
+//  popc is 32bit. mgpu is 64bit.
+      delta -= __popcll(word & slack_mask);
+#else
       delta -= __popc(word & slack_mask);
+#endif
     }
 
     // Compute delta due to the following bits in the last word in the range.
@@ -243,7 +262,12 @@ __global__ void subtract_set_bits_range_boundaries_kernel(bitmask_type const* bi
     if (last_num_slack_bits > 0) {
       bitmask_type const word       = bitmask[word_index(last_bit_index)];
       bitmask_type const slack_mask = set_most_significant_bits(last_num_slack_bits);
+#ifdef MGPU_BUILD
+//  popc is 32bit. mgpu is 64bit.
+      delta -= __popcll(word & slack_mask);
+#else
       delta -= __popc(word & slack_mask);
+#endif
     }
 
     // Update the null count with the computed delta.
@@ -263,7 +287,12 @@ __global__ void subtract_set_bits_range_boundaries_kernel(bitmask_type const* bi
  */
 struct bit_to_word_index {
   bit_to_word_index(bool inclusive) : inclusive(inclusive) {}
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ inline size_type operator()(const size_type& bit_index) const
+#else
   __device__ inline size_type operator()(const size_type& bit_index) const
+#endif
   {
     return word_index(bit_index) + ((inclusive || intra_word_index(bit_index) == 0) ? 0 : 1);
   }
@@ -271,7 +300,12 @@ struct bit_to_word_index {
 };
 
 struct popc {
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ inline size_type operator()(bitmask_type word) const { return __popcll(word); }
+#else
   __device__ inline size_type operator()(bitmask_type word) const { return __popc(word); }
+#endif
 };
 
 // Count set/unset bits in a segmented null mask, using offset iterators accessible by the device.
@@ -330,8 +364,14 @@ rmm::device_uvector<size_type> segmented_count_bits(bitmask_type const* bitmask,
     // set bits from the length of the segment.
     auto segments_begin =
       thrust::make_zip_iterator(first_bit_indices_begin, last_bit_indices_begin);
+    //  issue-11483 not fixed now. add __host __ temp for build
     auto segment_length_iterator =
+#ifdef MGPU_BUILD
+//  issue-11483 not fixed now. add __host __ temp for build
+      thrust::transform_iterator(segments_begin, [] __host__  __device__(auto const& segment) {
+#else
       thrust::transform_iterator(segments_begin, [] __device__(auto const& segment) {
+#endif
         auto const begin = thrust::get<0>(segment);
         auto const end   = thrust::get<1>(segment);
         return end - begin;
@@ -379,7 +419,12 @@ size_type validate_segmented_indices(IndexIterator indices_begin, IndexIterator 
 }
 
 struct index_alternator {
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ inline size_type operator()(const size_type& i) const
+#else
   __device__ inline size_type operator()(const size_type& i) const
+#endif
   {
     return *(d_indices + 2 * i + (is_end ? 1 : 0));
   }
@@ -541,7 +586,11 @@ std::pair<rmm::device_buffer, size_type> segmented_null_mask_reduction(
   auto const segments_begin =
     thrust::make_zip_iterator(first_bit_indices_begin, last_bit_indices_begin);
   auto const segment_length_iterator =
+#ifdef issue_12127
+    thrust::make_transform_iterator(segments_begin, [] __host__ __device__(auto const& segment) {
+#else
     thrust::make_transform_iterator(segments_begin, [] __device__(auto const& segment) {
+#endif
       auto const begin = thrust::get<0>(segment);
       auto const end   = thrust::get<1>(segment);
       return end - begin;

@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -60,9 +64,19 @@ std::unique_ptr<column> rolling_window(column_view const& input,
     //      [1, 2, 2, 2, 1]
     auto const preceding_window_begin = cudf::detail::make_counting_transform_iterator(
       0,
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+      [preceding_window] __host__ __device__(size_type i) { return thrust::min(i + 1, preceding_window); });
+#else
       [preceding_window] __device__(size_type i) { return thrust::min(i + 1, preceding_window); });
+#endif
     auto const following_window_begin = cudf::detail::make_counting_transform_iterator(
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+      0, [col_size = input.size(), following_window] __host__ __device__(size_type i) {
+#else
       0, [col_size = input.size(), following_window] __device__(size_type i) {
+#endif
         return thrust::min(col_size - i - 1, following_window);
       });
 

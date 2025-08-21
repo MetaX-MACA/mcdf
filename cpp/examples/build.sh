@@ -4,6 +4,7 @@
 
 # libcudf examples build script
 
+set -x
 # Parallelism control
 PARALLEL_LEVEL=${PARALLEL_LEVEL:-4}
 

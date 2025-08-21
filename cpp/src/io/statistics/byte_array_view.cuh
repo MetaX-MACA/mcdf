@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -30,7 +34,12 @@ class byte_array_view {
  public:
   using element_type = std::byte const;  ///< The type of the elements in the byte array
 
+#ifdef MGPU_BUILD
+//  issue-12384 error: initialization is not supported for __shared__ variables.
+  constexpr byte_array_view() noexcept = default;// {}
+#else
   constexpr byte_array_view() noexcept {}
+#endif
   /**
    * @brief Constructs a byte_array_view from a pointer and a size.
    *

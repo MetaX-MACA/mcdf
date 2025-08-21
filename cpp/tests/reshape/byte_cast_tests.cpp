@@ -66,8 +66,13 @@ TEST_F(ByteCastTest, int16ValuesWithNulls)
 
   auto int16_expected = cudf::make_lists_column(
     5,
+#ifdef MGPU_BUILD
+    cudf::test::fixed_width_column_wrapper<cudf::size_type>{0, 2, 4, 6, 8, 10}.release(),
+    int16_data.release(),
+#else
     std::move(cudf::test::fixed_width_column_wrapper<cudf::size_type>{0, 2, 4, 6, 8, 10}.release()),
     std::move(int16_data.release()),
+#endif
     3,
     cudf::test::detail::make_null_mask(odd_validity, odd_validity + 5));
 
@@ -117,9 +122,8 @@ TEST_F(ByteCastTest, int32ValuesWithNulls)
     0xff, 0x9c, 0x80, 0x00, 0x00, 0x00, 0x7f, 0xff, 0xff, 0xff};
   auto int32_expected = cudf::make_lists_column(
     5,
-    std::move(
-      cudf::test::fixed_width_column_wrapper<cudf::size_type>{0, 4, 8, 12, 16, 20}.release()),
-    std::move(int32_data.release()),
+      cudf::test::fixed_width_column_wrapper<cudf::size_type>{0, 4, 8, 12, 16, 20}.release(),
+    int32_data.release(),
     2,
     cudf::test::detail::make_null_mask(even_validity, even_validity + 5));
 
@@ -176,9 +180,14 @@ TEST_F(ByteCastTest, int64ValuesWithNulls)
     0x00, 0x00, 0x00, 0x00, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
   auto int64_expected = cudf::make_lists_column(
     5,
+#ifdef MGPU_BUILD
+      cudf::test::fixed_width_column_wrapper<cudf::size_type>{0, 8, 16, 24, 32, 40}.release(),
+    int64_data.release(),
+#else
     std::move(
       cudf::test::fixed_width_column_wrapper<cudf::size_type>{0, 8, 16, 24, 32, 40}.release()),
     std::move(int64_data.release()),
+#endif
     3,
     cudf::test::detail::make_null_mask(odd_validity, odd_validity + 5));
 
@@ -242,9 +251,14 @@ TEST_F(ByteCastTest, fp32ValuesWithNulls)
     0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x7f, 0x7f, 0xff, 0xff};
   auto fp32_expected = cudf::make_lists_column(
     5,
+#ifdef MGPU_BUILD
+      cudf::test::fixed_width_column_wrapper<cudf::size_type>{0, 4, 8, 12, 16, 20}.release(),
+    fp32_data.release(),
+#else
     std::move(
       cudf::test::fixed_width_column_wrapper<cudf::size_type>{0, 4, 8, 12, 16, 20}.release()),
     std::move(fp32_data.release()),
+#endif
     2,
     cudf::test::detail::make_null_mask(even_validity, even_validity + 5));
 
@@ -318,9 +332,14 @@ TEST_F(ByteCastTest, fp64ValuesWithNulls)
     0x00, 0x00, 0x00, 0x00, 0x7f, 0xef, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
   auto fp64_expected = cudf::make_lists_column(
     5,
+#ifdef MGPU_BUILD
+      cudf::test::fixed_width_column_wrapper<cudf::size_type>{0, 8, 16, 24, 32, 40}.release(),
+    fp64_data.release(),
+#else
     std::move(
       cudf::test::fixed_width_column_wrapper<cudf::size_type>{0, 8, 16, 24, 32, 40}.release()),
     std::move(fp64_data.release()),
+#endif
     3,
     cudf::test::detail::make_null_mask(odd_validity, odd_validity + 5));
 

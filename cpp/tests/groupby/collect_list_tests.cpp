@@ -133,7 +133,12 @@ TYPED_TEST(groupby_collect_list_test, CollectListsWithNullExclusion)
 
   fixed_width_column_wrapper<K, int32_t> expect_keys{1, 2, 3, 4};
 
+#ifdef MGPU_BUILD
+  LCW list_of_empty_list(0,1, 1, LCW{LCW{},LCW{1234,1234}});
+  LCW expect_vals{{{1, 2}}, std::move(list_of_empty_list), {{9, 10}, {11}}, {}};
+#else
   LCW expect_vals{{{1, 2}}, {LCW{}}, {{9, 10}, {11}}, {}};
+#endif
 
   auto agg = cudf::make_collect_list_aggregation<groupby_aggregation>(null_policy::EXCLUDE);
   test_single_agg(keys, values, expect_keys, expect_vals, std::move(agg));

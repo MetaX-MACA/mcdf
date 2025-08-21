@@ -1,7 +1,9 @@
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
 # Copyright (c) 2020-2022, NVIDIA CORPORATION.
 
-from numba import cuda
-from numba.np import numpy_support
+from numbax import cuda
+from numbax.np import numpy_support
 
 from cudf.core.udf.api import Masked, pack_return
 from cudf.core.udf.masked_typing import MaskedType

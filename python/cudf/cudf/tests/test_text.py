@@ -49,7 +49,6 @@ def test_tokenize():
     assert type(expected) == type(actual)
     assert_eq(expected, actual)
 
-
 def test_detokenize():
     strings = cudf.Series(
         [
@@ -128,7 +127,6 @@ def test_token_count(delimiter, expected_token_counts):
     assert type(expected) == type(actual)
     assert_eq(expected, actual, check_dtype=False)
 
-
 def test_normalize_spaces():
     strings = cudf.Series(
         [
@@ -151,7 +149,6 @@ def test_normalize_spaces():
 
     assert type(expected) == type(actual)
     assert_eq(expected, actual)
-
 
 def test_normalize_characters():
     strings = cudf.Series(
@@ -217,6 +214,7 @@ def test_normalize_characters():
         ),
     ],
 )
+
 def test_ngrams(n, separator, expected_values):
     strings = cudf.Series(
         ["this", "is", "my", "favorite", "book", "on", "my", "bookshelf"]
@@ -785,7 +783,6 @@ def test_read_text(datadir):
 
     assert_eq(expected, actual)
 
-
 def test_read_text_byte_range(datadir):
     chess_file = str(datadir) + "/chess.pgn"
     delimiter = "1."
@@ -842,7 +839,6 @@ def test_read_text_byte_range_large(tmpdir):
 
     assert_eq(expected, actual)
 
-
 def test_read_text_in_memory(datadir):
     # Since Python split removes the delimiter and read_text does
     # not we need to add it back to the 'content'
@@ -851,7 +847,6 @@ def test_read_text_in_memory(datadir):
     actual = cudf.read_text(StringIO("x::y::z"), delimiter="::")
 
     assert_eq(expected, actual)
-
 
 def test_read_text_in_memory_strip_delimiter(datadir):
     # Since Python split removes the delimiter and read_text does

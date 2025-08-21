@@ -1,3 +1,5 @@
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
 # Copyright (c) 2020-2022, NVIDIA CORPORATION.
 
 from libcpp cimport bool
@@ -21,7 +23,7 @@ from cudf._lib.utils cimport (
 
 from cudf.core.buffer import acquire_spill_lock, as_buffer
 
-from rmm._lib.device_buffer cimport DeviceBuffer, device_buffer
+from rmmx._lib.device_buffer cimport DeviceBuffer, device_buffer
 
 
 cpdef concat_masks(object columns):

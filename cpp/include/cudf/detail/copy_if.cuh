@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -172,12 +176,20 @@ __launch_bounds__(block_size) __global__
         int valid_index = (block_offset / cudf::detail::warp_size) + wid;
 
         // compute the valid mask for this warp
+#ifdef MGPU_BUILD
+        bitmask_type valid_warp = __ballot_sync(0xffff'ffff'ffff'ffffull, temp_valids[threadIdx.x]);
+#else
         uint32_t valid_warp = __ballot_sync(0xffff'ffffu, temp_valids[threadIdx.x]);
+#endif
 
         // Note the atomicOr's below assume that output_valid has been set to
         // all zero before the kernel
         if (lane == 0 && valid_warp != 0) {
+#ifdef MGPU_BUILD
+          tmp_warp_valid_counts = __popcll(valid_warp);
+#else
           tmp_warp_valid_counts = __popc(valid_warp);
+#endif
           if (wid > 0 && wid < last_warp)
             output_valid[valid_index] = valid_warp;
           else {
@@ -187,9 +199,17 @@ __launch_bounds__(block_size) __global__
 
         // if the block is full and not aligned then we have one more warp to cover
         if ((wid == 0) && (last_warp == num_warps)) {
+#ifdef MGPU_BUILD
+          bitmask_type valid_warp = __ballot_sync(0xffff'ffff'ffff'ffffu, temp_valids[block_size + threadIdx.x]);
+#else
           uint32_t valid_warp = __ballot_sync(0xffff'ffffu, temp_valids[block_size + threadIdx.x]);
+#endif
           if (lane == 0 && valid_warp != 0) {
+#ifdef MGPU_BUILD
+            tmp_warp_valid_counts += __popcll(valid_warp);
+#else
             tmp_warp_valid_counts += __popc(valid_warp);
+#endif
             atomicOr(&output_valid[valid_index + num_warps], valid_warp);
           }
         }

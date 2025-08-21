@@ -14,6 +14,21 @@
 
 # This function finds thrust and sets any additional necessary environment variables.
 function(find_and_configure_thrust)
+if(MGPU_BUILD)
+  if(THRUST_PATH)
+    set(THRUST_PATH_INC ${THRUST_PATH})
+  elseif(DEFINED ENV{THRUST_PATH})
+    set(THRUST_PATH_INC $ENV{THRUST_PATH})
+  else()
+    set(THRUST_PATH_INC "")
+  endif()
+
+  if(NOT (EXISTS ${THRUST_PATH_INC}))
+    message(FATAL_ERROR "THRUST_PATH='${THRUST_PATH_INC}' not exists or not specified")
+  endif()
+  include_directories(${THRUST_PATH_INC})
+
+else()
 
   include(${rapids-cmake-dir}/cpm/thrust.cmake)
   include(${rapids-cmake-dir}/cpm/package_override.cmake)
@@ -41,6 +56,7 @@ function(find_and_configure_thrust)
       cudf-exports
     )
   endif()
+endif()
 endfunction()
 
 find_and_configure_thrust()

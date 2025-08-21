@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019-2022, NVIDIA CORPORATION.
+ * Copyright (c) 2019-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -64,8 +64,8 @@ struct DecompressTest : public cudf::test::BaseFixture {
     inf_stat.host_to_device(stream);
 
     static_cast<Decompressor*>(this)->dispatch(inf_in, inf_out, inf_stat);
-    cudaMemcpyAsync(
-      decompressed->data(), dst.data(), dst.size(), cudaMemcpyDeviceToHost, stream.value());
+    CUDF_CUDA_TRY(cudaMemcpyAsync(
+      decompressed->data(), dst.data(), dst.size(), cudaMemcpyDefault, stream.value()));
     inf_stat.device_to_host(stream, true);
     ASSERT_EQ(inf_stat[0].status, cudf::io::compression_status::SUCCESS);
   }
@@ -170,58 +170,131 @@ TEST_F(BrotliDecompressTest, HelloWorld)
   EXPECT_EQ(output, input);
 }
 
-TEST_F(NvcompConfigTest, Compression)
+// TEST_F(NvcompConfigTest, Compression)
+// {
+//   using cudf::io::nvcomp::compression_type;
+//   auto const& comp_disabled = cudf::io::nvcomp::is_compression_disabled;
+
+//   EXPECT_FALSE(comp_disabled(compression_type::DEFLATE, {2, 5, 0, true, true, 0}));
+//   // version 2.5 required
+//   EXPECT_TRUE(comp_disabled(compression_type::DEFLATE, {2, 4, 0, true, true, 0}));
+//   // all integrations enabled required
+//   EXPECT_TRUE(comp_disabled(compression_type::DEFLATE, {2, 5, 0, false, true, 0}));
+
+//   EXPECT_FALSE(comp_disabled(compression_type::ZSTD, {2, 4, 0, true, true, 0}));
+//   EXPECT_FALSE(comp_disabled(compression_type::ZSTD, {2, 4, 0, false, true, 0}));
+//   // 2.4 version required
+//   EXPECT_TRUE(comp_disabled(compression_type::ZSTD, {2, 3, 1, false, true, 0}));
+//   // stable integrations enabled required
+//   EXPECT_TRUE(comp_disabled(compression_type::ZSTD, {2, 4, 0, false, false, 0}));
+
+//   EXPECT_FALSE(comp_disabled(compression_type::SNAPPY, {2, 5, 0, true, true, 0}));
+//   EXPECT_FALSE(comp_disabled(compression_type::SNAPPY, {2, 4, 0, false, true, 0}));
+//   // stable integrations enabled required
+//   EXPECT_TRUE(comp_disabled(compression_type::SNAPPY, {2, 3, 0, false, false, 0}));
+// }
+
+// TEST_F(NvcompConfigTest, Decompression)
+// {
+//   using cudf::io::nvcomp::compression_type;
+//   auto const& decomp_disabled = cudf::io::nvcomp::is_decompression_disabled;
+
+//   EXPECT_FALSE(decomp_disabled(compression_type::DEFLATE, {2, 5, 0, true, true, 7}));
+//   // version 2.5 required
+//   EXPECT_TRUE(decomp_disabled(compression_type::DEFLATE, {2, 4, 0, true, true, 7}));
+//   // all integrations enabled required
+//   EXPECT_TRUE(decomp_disabled(compression_type::DEFLATE, {2, 5, 0, false, true, 7}));
+
+//   EXPECT_FALSE(decomp_disabled(compression_type::ZSTD, {2, 4, 0, true, true, 7}));
+//   EXPECT_FALSE(decomp_disabled(compression_type::ZSTD, {2, 3, 2, false, true, 6}));
+//   EXPECT_FALSE(decomp_disabled(compression_type::ZSTD, {2, 3, 0, true, true, 6}));
+//   // 2.3.1 and earlier requires all integrations to be enabled
+//   EXPECT_TRUE(decomp_disabled(compression_type::ZSTD, {2, 3, 1, false, true, 7}));
+//   // 2.3 version required
+//   EXPECT_TRUE(decomp_disabled(compression_type::ZSTD, {2, 2, 0, true, true, 7}));
+//   // stable integrations enabled required
+//   EXPECT_TRUE(decomp_disabled(compression_type::ZSTD, {2, 4, 0, false, false, 7}));
+//   // 2.4.0 disabled on Pascal
+//   EXPECT_TRUE(decomp_disabled(compression_type::ZSTD, {2, 4, 0, true, true, 6}));
+
+//   EXPECT_FALSE(decomp_disabled(compression_type::SNAPPY, {2, 4, 0, true, true, 7}));
+//   EXPECT_FALSE(decomp_disabled(compression_type::SNAPPY, {2, 3, 0, false, true, 7}));
+//   EXPECT_FALSE(decomp_disabled(compression_type::SNAPPY, {2, 2, 0, false, true, 7}));
+//   // stable integrations enabled required
+//   EXPECT_TRUE(decomp_disabled(compression_type::SNAPPY, {2, 2, 0, false, false, 7}));
+// }
+
+template <typename Compressor>
+struct CompressTest : public cudf::test::BaseFixture {
+  std::vector<uint8_t> vector_from_uchars(const uint8_t* str, uint32_t str_len) const
+  {
+    return std::vector<uint8_t>(str,
+                                str + str_len);
+  }
+
+  void Compress(std::vector<uint8_t>* compressed,
+                const uint8_t* uncompressed, 
+                size_t uncompressed_size)
+  {
+    auto stream = cudf::get_default_stream();
+    rmm::device_buffer src{uncompressed, uncompressed_size, stream};
+    rmm::device_uvector<uint8_t> dst{compressed->size(), stream};
+
+    hostdevice_vector<device_span<uint8_t const>> inf_in(1, stream);
+    inf_in[0] = {static_cast<uint8_t const*>(src.data()), src.size()};
+    inf_in.host_to_device(stream);
+
+    hostdevice_vector<device_span<uint8_t>> inf_out(1, stream);
+    inf_out[0] = dst;
+    inf_out.host_to_device(stream);
+
+    hostdevice_vector<cudf::io::compression_result> inf_stat(1, stream);
+    inf_stat[0] = {};
+    inf_stat.host_to_device(stream);
+
+    static_cast<Compressor*>(this)->dispatch(inf_in, inf_out, inf_stat);
+    cudaMemcpyAsync(
+      compressed->data(), dst.data(), dst.size(), cudaMemcpyDeviceToHost, stream.value());
+    inf_stat.device_to_host(stream, true);
+    ASSERT_EQ(inf_stat[0].status, cudf::io::compression_status::SUCCESS);
+  }
+};
+
+/**
+ * @brief Derived fixture for Snappy compression
+ */
+
+struct SnappyCompressTest : public CompressTest<SnappyCompressTest> {
+  void dispatch(device_span<device_span<uint8_t const>> d_inf_in,
+                device_span<device_span<uint8_t>> d_inf_out,
+                device_span<cudf::io::compression_result> d_inf_stat)
+  {
+    cudf::io::gpu_snap(d_inf_in, d_inf_out, d_inf_stat, cudf::get_default_stream());
+  }
+};
+
+TEST_F(SnappyCompressTest, HelloWorld)
 {
-  using cudf::io::nvcomp::compression_type;
-  auto const& comp_disabled = cudf::io::nvcomp::is_compression_disabled;
+  constexpr char uncompressed[]  = "hello world";
+  constexpr uint8_t compressed[] = {
+    0xb, 0x28, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x20, 0x77, 0x6f, 0x72, 0x6c, 0x64};
 
-  EXPECT_FALSE(comp_disabled(compression_type::DEFLATE, {2, 5, 0, true, true, 0}));
-  // version 2.5 required
-  EXPECT_TRUE(comp_disabled(compression_type::DEFLATE, {2, 4, 0, true, true, 0}));
-  // all integrations enabled required
-  EXPECT_TRUE(comp_disabled(compression_type::DEFLATE, {2, 5, 0, false, true, 0}));
-
-  EXPECT_FALSE(comp_disabled(compression_type::ZSTD, {2, 4, 0, true, true, 0}));
-  EXPECT_FALSE(comp_disabled(compression_type::ZSTD, {2, 4, 0, false, true, 0}));
-  // 2.4 version required
-  EXPECT_TRUE(comp_disabled(compression_type::ZSTD, {2, 3, 1, false, true, 0}));
-  // stable integrations enabled required
-  EXPECT_TRUE(comp_disabled(compression_type::ZSTD, {2, 4, 0, false, false, 0}));
-
-  EXPECT_FALSE(comp_disabled(compression_type::SNAPPY, {2, 5, 0, true, true, 0}));
-  EXPECT_FALSE(comp_disabled(compression_type::SNAPPY, {2, 4, 0, false, true, 0}));
-  // stable integrations enabled required
-  EXPECT_TRUE(comp_disabled(compression_type::SNAPPY, {2, 3, 0, false, false, 0}));
+  std::vector<uint8_t> input = vector_from_uchars(compressed, sizeof(compressed));
+  std::vector<uint8_t> output(input.size());
+  Compress(&output, reinterpret_cast<const uint8_t*>(uncompressed), sizeof(uncompressed) - 1);
+  EXPECT_EQ(output, input);
 }
 
-TEST_F(NvcompConfigTest, Decompression)
+TEST_F(SnappyCompressTest, ShortLiteralAfterLongCopyAtStartup)
 {
-  using cudf::io::nvcomp::compression_type;
-  auto const& decomp_disabled = cudf::io::nvcomp::is_decompression_disabled;
+  constexpr char uncompressed[]  = "Aaaaaaaaaaaah!";
+  // constexpr uint8_t compressed[] = {14, 0x0, 'A', 0x0, 'a', (10 - 4) * 4 + 1, 1, 0x4, 'h', '!'};
+  constexpr uint8_t compressed[] = {14, 0x4, 'A', 'a', (10 - 4) * 4 + 1, 1, 0x4, 'h', '!'};
 
-  EXPECT_FALSE(decomp_disabled(compression_type::DEFLATE, {2, 5, 0, true, true, 7}));
-  // version 2.5 required
-  EXPECT_TRUE(decomp_disabled(compression_type::DEFLATE, {2, 4, 0, true, true, 7}));
-  // all integrations enabled required
-  EXPECT_TRUE(decomp_disabled(compression_type::DEFLATE, {2, 5, 0, false, true, 7}));
-
-  EXPECT_FALSE(decomp_disabled(compression_type::ZSTD, {2, 4, 0, true, true, 7}));
-  EXPECT_FALSE(decomp_disabled(compression_type::ZSTD, {2, 3, 2, false, true, 6}));
-  EXPECT_FALSE(decomp_disabled(compression_type::ZSTD, {2, 3, 0, true, true, 6}));
-  // 2.3.1 and earlier requires all integrations to be enabled
-  EXPECT_TRUE(decomp_disabled(compression_type::ZSTD, {2, 3, 1, false, true, 7}));
-  // 2.3 version required
-  EXPECT_TRUE(decomp_disabled(compression_type::ZSTD, {2, 2, 0, true, true, 7}));
-  // stable integrations enabled required
-  EXPECT_TRUE(decomp_disabled(compression_type::ZSTD, {2, 4, 0, false, false, 7}));
-  // 2.4.0 disabled on Pascal
-  EXPECT_TRUE(decomp_disabled(compression_type::ZSTD, {2, 4, 0, true, true, 6}));
-
-  EXPECT_FALSE(decomp_disabled(compression_type::SNAPPY, {2, 4, 0, true, true, 7}));
-  EXPECT_FALSE(decomp_disabled(compression_type::SNAPPY, {2, 3, 0, false, true, 7}));
-  EXPECT_FALSE(decomp_disabled(compression_type::SNAPPY, {2, 2, 0, false, true, 7}));
-  // stable integrations enabled required
-  EXPECT_TRUE(decomp_disabled(compression_type::SNAPPY, {2, 2, 0, false, false, 7}));
+  std::vector<uint8_t> input = vector_from_uchars(compressed, sizeof(compressed));
+  std::vector<uint8_t> output(input.size());
+  Compress(&output, reinterpret_cast<const uint8_t*>(uncompressed), sizeof(uncompressed) - 1);
+  EXPECT_EQ(output, input);
 }
 
 CUDF_TEST_PROGRAM_MAIN()

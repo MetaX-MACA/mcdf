@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2020-2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2020-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -72,7 +76,11 @@ constexpr auto NUM_STRING_ROWS_PER_BLOCK_FROM_ROWS = 64;
 constexpr auto MIN_STRING_BLOCKS = 32;
 constexpr auto MAX_STRING_BLOCKS = MAX_BATCH_SIZE;
 
+#ifdef MGPU_BUILD
+constexpr auto NUM_WARPS_IN_BLOCK = 1024/cudf::detail::warp_size;
+#else
 constexpr auto NUM_WARPS_IN_BLOCK = 32;
+#endif
 
 } // anonymous namespace
 
@@ -234,7 +242,7 @@ build_string_row_offsets(table_view const &tbl, size_type fixed_width_and_validi
   thrust::for_each(rmm::exec_policy(stream), thrust::make_counting_iterator(0),
                    thrust::make_counting_iterator(num_columns * num_rows),
                    [d_offsets_iterators = d_offsets_iterators.data(), num_columns, num_rows,
-                    d_row_sizes = d_row_sizes.data()] __device__(auto element_idx) {
+                    d_row_sizes = d_row_sizes.data()] __host__ __device__(auto element_idx) {
                      auto const row = element_idx % num_rows;
                      auto const col = element_idx / num_rows;
                      auto const val =
@@ -244,7 +252,7 @@ build_string_row_offsets(table_view const &tbl, size_type fixed_width_and_validi
 
   // transform the row sizes to include fixed width size and alignment
   thrust::transform(rmm::exec_policy(stream), d_row_sizes.begin(), d_row_sizes.end(),
-                    d_row_sizes.begin(), [fixed_width_and_validity_size] __device__(auto row_size) {
+                    d_row_sizes.begin(), [fixed_width_and_validity_size] __host__ __device__(auto row_size) {
                       return util::round_up_unsafe(fixed_width_and_validity_size + row_size,
                                                    JCUDF_ROW_ALIGNMENT);
                     });
@@ -360,7 +368,11 @@ copy_from_rows_fixed_width_optimized(const size_type num_rows, const size_type n
     // But we might not use all of the threads if the number of rows does not go
     // evenly into the thread count. We don't want those threads to exit yet
     // because we may need them to copy data in for the next row group.
+#ifdef MGPU_BUILD
+    uint64_t active_mask = __ballot_sync(0xffff'ffff'ffff'ffffull, row_index < num_rows);
+#else
     uint32_t active_mask = __ballot_sync(0xffff'ffffu, row_index < num_rows);
+#endif
     if (row_index < num_rows) {
       auto const col_index_start = threadIdx.y;
       auto const col_index_stride = blockDim.y;
@@ -403,8 +415,13 @@ copy_from_rows_fixed_width_optimized(const size_type num_rows, const size_type n
         int8_t *valid_byte = &row_vld_tmp[col_index / 8];
         size_type byte_bit_offset = col_index % 8;
         int predicate = *valid_byte & (1 << byte_bit_offset);
+#ifdef MGPU_BUILD
+        bitmask_type bitmask = __ballot_sync(active_mask, predicate);
+        if (row_index % cudf::detail::warp_size == 0) {
+#else
         uint32_t bitmask = __ballot_sync(active_mask, predicate);
         if (row_index % 32 == 0) {
+#endif
           nm[word_index(row_index)] = bitmask;
         }
       } // end column loop
@@ -753,7 +770,11 @@ copy_validity_to_rows(const size_type num_rows, const size_type num_columns,
     auto const absolute_col = relative_col + tile.start_col;
     auto const absolute_row = relative_row + tile.start_row;
     auto const participating = absolute_col < num_columns && absolute_row < num_rows;
+#ifdef MGPU_BUILD
+    auto const participation_mask = __ballot_sync(0xFFFF'FFFF'FFFF'FFFFULL, participating);
+#else
     auto const participation_mask = __ballot_sync(0xFFFF'FFFFu, participating);
+#endif
 
     if (participating) {
       auto my_data = input_nm[absolute_col] != nullptr ?
@@ -1072,7 +1093,11 @@ copy_validity_from_rows(const size_type num_rows, const size_type num_columns,
     auto const row_batch_start =
         tile.batch_number == 0 ? 0 : batch_row_boundaries[tile.batch_number];
 
+#ifdef MGPU_BUILD
+    auto const participation_mask = __ballot_sync(0xFFFF'FFFF'FFFF'FFFFULL, absolute_row < num_rows);
+#else
     auto const participation_mask = __ballot_sync(0xFFFF'FFFFu, absolute_row < num_rows);
+#endif
 
     if (absolute_row < num_rows) {
       auto const my_byte = input_data[row_offsets(absolute_row, row_batch_start) + validity_offset +
@@ -1095,7 +1120,11 @@ copy_validity_from_rows(const size_type num_rows, const size_type num_columns,
   }
 
   // now memcpy the shared memory out to the final destination
+#ifdef MGPU_BUILD
+  auto const col_words = util::div_rounding_up_unsafe(num_tile_rows, CHAR_BIT * 8);
+#else
   auto const col_words = util::div_rounding_up_unsafe(num_tile_rows, CHAR_BIT * 4);
+#endif
 
   // make sure entire tile has finished copy
   group.sync();
@@ -1204,7 +1233,11 @@ static int calc_fixed_width_kernel_dims(const size_type num_columns, const size_
   // in the x dimension because we use atomic operations at the block
   // level when writing validity data out to main memory, and that would
   // need to change if we split a word of validity data between blocks.
+#ifdef MGPU_BUILD
+  int const y_block_size = min(util::div_rounding_up_safe(num_columns, 4), cudf::detail::warp_size);
+#else
   int const y_block_size = min(util::div_rounding_up_safe(num_columns, 4), 32);
+#endif
   int const x_possible_block_size = 1024 / y_block_size;
   // 48KB is the default setting for shared memory per block according to the cuda tutorials
   // If someone configures the GPU to only have 16 KB this might not work.
@@ -1217,7 +1250,11 @@ static int calc_fixed_width_kernel_dims(const size_type num_columns, const size_
   // the data back out the warp level.  If x is a multiple of 32 then each thread in the y
   // dimension is associated with one or more warps, that should correspond to the validity
   // words directly.
+#ifdef MGPU_BUILD
+  int const block_size = (max_block_size / cudf::detail::warp_size) * cudf::detail::warp_size;
+#else
   int const block_size = (max_block_size / 32) * 32;
+#endif
   CUDF_EXPECTS(block_size != 0, "Row size is too large to fit in shared memory");
 
   // The maximum number of blocks supported in the x dimension is 2 ^ 31 - 1
@@ -1352,11 +1389,19 @@ column_info_s compute_column_information(iterator begin, iterator end) {
     bool const compound_type = is_compound(*col_type);
 
     // a list or string column will write a single uint64 of data here for offset/length
+#ifdef MGPU_BUILD
+    auto const col_size = compound_type ? sizeof(uint64_t) + sizeof(uint64_t) : size_of(*col_type);
+#else
     auto const col_size = compound_type ? sizeof(uint32_t) + sizeof(uint32_t) : size_of(*col_type);
+#endif
 
     // align size for this type - They are the same for fixed width types and 4 bytes for variable
     // width length/offset combos
+#ifdef MGPU_BUILD
+    size_type const alignment_needed = compound_type ? __alignof(uint64_t) : col_size;
+#else
     size_type const alignment_needed = compound_type ? __alignof(uint32_t) : col_size;
+#endif
     size_per_row = util::round_up_unsafe(size_per_row, alignment_needed);
     if (compound_type) {
       variable_width_column_starts.push_back(size_per_row);
@@ -1442,7 +1487,7 @@ template <typename RowSize> struct row_size_functor {
   row_size_functor(size_type row_end, RowSize row_sizes, size_type last_row_end)
       : _row_end(row_end), _row_sizes(row_sizes), _last_row_end(last_row_end) {}
 
-  __device__ inline uint64_t operator()(int i) const {
+  __host__ __device__ inline uint64_t operator()(int i) const {
     return i >= _row_end ? 0 : _row_sizes[i + _last_row_end];
   }
 
@@ -1495,7 +1540,7 @@ batch_data build_batches(size_type num_rows, RowSize row_sizes, bool all_fixed_w
   while (last_row_end < num_rows) {
     auto offset_row_sizes = thrust::make_transform_iterator(
         cumulative_row_sizes.begin(),
-        [last_row_end, cumulative_row_sizes = cumulative_row_sizes.data()] __device__(auto i) {
+        [last_row_end, cumulative_row_sizes = cumulative_row_sizes.data()] __host__ __device__(auto i) {
           return i - cumulative_row_sizes[last_row_end];
         });
     auto search_start = offset_row_sizes + last_row_end;
@@ -1508,8 +1553,11 @@ batch_data build_batches(size_type num_rows, RowSize row_sizes, bool all_fixed_w
 
     size_type const row_end = lb == search_end ?
                                   batch_size + last_row_end :
+#ifdef MGPU_BUILD
+                                  last_row_end + util::round_down_safe(batch_size, cudf::detail::warp_size);
+#else
                                   last_row_end + util::round_down_safe(batch_size, 32);
-
+#endif
     // build offset list for each row in this batch
     auto const num_rows_in_batch = row_end - last_row_end;
 
@@ -1530,7 +1578,7 @@ batch_data build_batches(size_type num_rows, RowSize row_sizes, bool all_fixed_w
     // more global lookups are necessary.
     if (!all_fixed_width) {
       cudaMemcpy(batch_row_offsets.data() + last_row_end, output_batch_row_offsets.data(),
-                 num_rows_in_batch * sizeof(size_type), cudaMemcpyDeviceToDevice);
+                 num_rows_in_batch * sizeof(size_type), cudaMemcpyDefault);
     }
 
     batch_row_boundaries.push_back(row_end);
@@ -1559,7 +1607,7 @@ int compute_tile_counts(device_span<size_type const> const &batch_row_boundaries
   thrust::transform(rmm::exec_policy(stream), iter, iter + num_batches, num_tiles.begin(),
                     [desired_tile_height,
                      batch_row_boundaries =
-                         batch_row_boundaries.data()] __device__(auto batch_index) -> size_type {
+                         batch_row_boundaries.data()] __host__ __device__(auto batch_index) -> size_type {
                       return util::div_rounding_up_unsafe(batch_row_boundaries[batch_index + 1] -
                                                               batch_row_boundaries[batch_index],
                                                           desired_tile_height);
@@ -1590,7 +1638,7 @@ build_tiles(device_span<tile_info> tiles,
   thrust::transform(rmm::exec_policy(stream), iter, iter + num_batches, num_tiles.begin(),
                     [desired_tile_height,
                      batch_row_boundaries =
-                         batch_row_boundaries.data()] __device__(auto batch_index) -> size_type {
+                         batch_row_boundaries.data()] __host__ __device__(auto batch_index) -> size_type {
                       return util::div_rounding_up_unsafe(batch_row_boundaries[batch_index + 1] -
                                                               batch_row_boundaries[batch_index],
                                                           desired_tile_height);
@@ -1601,7 +1649,7 @@ build_tiles(device_span<tile_info> tiles,
 
   device_uvector<size_type> tile_starts(num_batches + 1, stream);
   auto tile_iter = cudf::detail::make_counting_transform_iterator(
-      0, [num_tiles = num_tiles.data(), num_batches] __device__(auto i) {
+      0, [num_tiles = num_tiles.data(), num_batches] __host__ __device__(auto i) {
         return (i < num_batches) ? num_tiles[i] : 0;
       });
   thrust::exclusive_scan(rmm::exec_policy(stream), tile_iter, tile_iter + num_batches + 1,
@@ -1610,7 +1658,7 @@ build_tiles(device_span<tile_info> tiles,
   thrust::transform(
       rmm::exec_policy(stream), iter, iter + total_tiles, tiles.begin(),
       [=, tile_starts = tile_starts.data(),
-       batch_row_boundaries = batch_row_boundaries.data()] __device__(size_type tile_index) {
+       batch_row_boundaries = batch_row_boundaries.data()] __host__ __device__(size_type tile_index) {
         // what batch this tile falls in
         auto const batch_index_iter =
             thrust::upper_bound(thrust::seq, tile_starts, tile_starts + num_batches, tile_index);
@@ -1981,7 +2029,11 @@ convert_to_rows_fixed_width_optimized(table_view const &tbl, rmm::cuda_stream_vi
     // Make the number of rows per batch a multiple of 32 so we don't have to worry about splitting
     // validity at a specific row offset.  This might change in the future.
     auto const max_rows_per_batch =
+#ifdef MGPU_BUILD
+        util::round_down_safe(std::numeric_limits<size_type>::max() / size_per_row, cudf::detail::warp_size);
+#else
         util::round_down_safe(std::numeric_limits<size_type>::max() / size_per_row, 32);
+#endif
 
     auto const num_rows = tbl.num_rows();
 
@@ -2135,7 +2187,7 @@ std::unique_ptr<table> convert_from_rows(lists_column_view const &input,
 
   thrust::transform(rmm::exec_policy(stream), thrust::make_counting_iterator(0),
                     thrust::make_counting_iterator(num_batches), gpu_batch_row_boundaries.begin(),
-                    [num_rows] __device__(auto i) { return i == 0 ? 0 : num_rows; });
+                    [num_rows] __host__ __device__(auto i) { return i == 0 ? 0 : num_rows; });
 
   int info_count = 0;
   detail::determine_tiles(
@@ -2205,7 +2257,7 @@ std::unique_ptr<table> convert_from_rows(lists_column_view const &input,
     std::vector<char *> string_data_col_ptrs;
     for (auto &col_string_lengths : string_lengths) {
       device_uvector<size_type> output_string_offsets(num_rows + 1, stream, mr);
-      auto tmp = [num_rows, col_string_lengths] __device__(auto const &i) {
+      auto tmp = [num_rows, col_string_lengths] __host__ __device__(auto const &i) {
         return i < num_rows ? col_string_lengths[i] : 0;
       };
       auto bounded_iter = cudf::detail::make_counting_transform_iterator(0, tmp);

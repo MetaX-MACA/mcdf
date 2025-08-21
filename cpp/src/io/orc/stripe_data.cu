@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -35,7 +39,7 @@ constexpr int bytestream_buffer_size = 512 * 8 * 2;
 constexpr int bytestream_buffer_mask = (bytestream_buffer_size - 1) >> 2;
 
 // TODO: Should be more efficient with 512 threads per block and circular queue for values
-constexpr int num_warps  = 32;
+constexpr int num_warps  = 32;//  FIXME mgpu warp size need debug// use 32 temp for fast develop
 constexpr int block_size = 32 * num_warps;
 // Add some margin to look ahead to future rows in case there are many zeroes
 constexpr int row_decoder_buffer_size = block_size + 128;
@@ -449,6 +453,8 @@ inline __device__ int decode_base128_varint(volatile orc_bytestream_s* bs, int p
 /**
  * @brief Decodes a signed int128 encoded as base-128 varint (used for decimals)
  */
+#ifndef issue_15361_128_BIT
+// issue-19370
 inline __device__ __int128_t decode_varint128(volatile orc_bytestream_s* bs, int pos)
 {
   auto byte                  = bytestream_readbyte(bs, pos++);
@@ -462,6 +468,21 @@ inline __device__ __int128_t decode_varint128(volatile orc_bytestream_s* bs, int
   }
   return value ^ sign_mask;
 }
+#else
+inline __device__ int64_t decode_varint64(volatile orc_bytestream_s* bs, int pos)
+{
+  auto byte                  = bytestream_readbyte(bs, pos++);
+  int64_t const sign_mask = -(int32_t)(byte & 1);
+  int64_t value           = (byte >> 1) & 0x3f;
+  uint32_t bitpos            = 6;
+  while (byte & 0x80 && bitpos < 64) {
+    byte = bytestream_readbyte(bs, pos++);
+    value |= ((__uint128_t)(byte & 0x7f)) << bitpos;
+    bitpos += 7;
+  }
+  return value ^ sign_mask;
+}
+#endif
 
 /**
  * @brief Decodes an unsigned 32-bit varint
@@ -1039,7 +1060,12 @@ static __device__ int Decode_Decimals(orc_bytestream_s* bs,
     uint32_t num_vals_to_read = scratch->num_vals;
     if (t >= num_vals_read and t < num_vals_to_read) {
       auto const pos = static_cast<int>(vals.i64[2 * t]);
+#ifndef issue_15361_128_BIT
+// issue-19370
       __int128_t v   = decode_varint128(bs, pos);
+#else
+      int64_t v   = decode_varint64(bs, pos);
+#endif
 
       auto const scaled_value = [&]() {
         // Since cuDF column stores just one scale, value needs to be adjusted to col_scale from
@@ -1170,7 +1196,9 @@ __global__ void __launch_bounds__(block_size)
         int64_t dst_pos   = max(dst_row, (int64_t)0);
         uint32_t startbit = -static_cast<int32_t>(min(dst_row, (int64_t)0));
         uint32_t nbits    = nrows - min(startbit, nrows);
-        uint32_t* valid   = s->chunk.valid_map_base + (dst_pos >> 5);
+// MGPU_32_WAPR_TEMP. cast bitmask to 32bit for mgpu.
+// one thread handle 32bit bitmask. valid map idx will jump 64bit .so change to 32bit for correspond to 32. 64/64 occupied in mgpu warp.
+        uint32_t* valid   = reinterpret_cast<uint32_t*>(s->chunk.valid_map_base) + (dst_pos >> 5);
         uint32_t bitpos   = static_cast<uint32_t>(dst_pos) & 0x1f;
         if ((size_t)(dst_pos + nbits) > max_num_rows) {
           nbits = static_cast<uint32_t>(max_num_rows - min((size_t)dst_pos, max_num_rows));
@@ -1378,7 +1406,8 @@ __global__ void __launch_bounds__(block_size)
                          device_2dspan<RowGroup> row_groups,
                          size_t first_row,
                          uint32_t rowidx_stride,
-                         size_t level)
+                         size_t level,
+                         size_type* error_count)
 {
   __shared__ __align__(16) orcdec_state_s state_g;
   using block_reduce = cub::BlockReduce<uint64_t, block_size>;
@@ -1410,6 +1439,12 @@ __global__ void __launch_bounds__(block_size)
   if (t == 0 and is_valid) {
     // If we have an index, seek to the initial run and update row positions
     if (num_rowgroups > 0) {
+      if (s->top.data.index.strm_offset[0] > s->chunk.strm_len[CI_DATA]) {
+        atomicAdd(error_count, 1);
+      }
+      if (s->top.data.index.strm_offset[1] > s->chunk.strm_len[CI_DATA2]) {
+        atomicAdd(error_count, 1);
+      }
       uint32_t ofs0 = min(s->top.data.index.strm_offset[0], s->chunk.strm_len[CI_DATA]);
       uint32_t ofs1 = min(s->top.data.index.strm_offset[1], s->chunk.strm_len[CI_DATA2]);
       uint32_t rowgroup_rowofs =
@@ -1884,6 +1919,7 @@ void __host__ DecodeOrcColumnData(ColumnDesc* chunks,
                                   uint32_t num_rowgroups,
                                   uint32_t rowidx_stride,
                                   size_t level,
+                                  size_type* error_count,
                                   rmm::cuda_stream_view stream)
 {
   uint32_t num_chunks = num_columns * num_stripes;
@@ -1891,7 +1927,7 @@ void __host__ DecodeOrcColumnData(ColumnDesc* chunks,
   dim3 dim_grid((num_rowgroups > 0) ? num_columns : num_chunks,
                 (num_rowgroups > 0) ? num_rowgroups : 1);
   gpuDecodeOrcColumnData<block_size><<<dim_grid, dim_block, 0, stream.value()>>>(
-    chunks, global_dictionary, tz_table, row_groups, first_row, rowidx_stride, level);
+    chunks, global_dictionary, tz_table, row_groups, first_row, rowidx_stride, level, error_count);
 }
 
 }  // namespace gpu

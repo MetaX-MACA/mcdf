@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2021, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -17,12 +21,13 @@
 #include <cudf/types.hpp>
 
 #include <rolling/jit/operation-udf.hpp>
+// jit file need include right. first include tmp dir. then project dir.
 
 #pragma once
 
 struct rolling_udf_ptx {
   template <typename OutType, typename InType>
-  static OutType operate(const InType* in_col, cudf::size_type start, cudf::size_type count)
+  static __host__ __device__ OutType operate(const InType* in_col, cudf::size_type start, cudf::size_type count)
   {
     OutType ret;
     rolling_udf(&ret, 0, 0, 0, 0, &in_col[start], count, sizeof(InType));
@@ -32,7 +37,7 @@ struct rolling_udf_ptx {
 
 struct rolling_udf_cuda {
   template <typename OutType, typename InType>
-  static OutType operate(const InType* in_col, cudf::size_type start, cudf::size_type count)
+  static __host__ __device__  OutType operate(const InType* in_col, cudf::size_type start, cudf::size_type count)
   {
     OutType ret;
     rolling_udf(&ret, in_col, start, count);

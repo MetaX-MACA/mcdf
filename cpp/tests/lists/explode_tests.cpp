@@ -206,7 +206,18 @@ TEST_F(ExplodeTest, Nested)
   //    [[5, 6]]               200
   //    [[0, 3],[],[5],[2, 1]] 300
 
+#ifdef MGPU_BUILD
+  LCW col0{LCW{1,2},LCW{7,6,5}};
+  LCW list{LCW{5, 6}, {1,2}};
+  auto sliced = cudf::slice(list, {0, 1}).front();
+  auto result = std::make_unique<cudf::column>(sliced);
+  LCW col1(true,1, std::move(result));
+  LCW col2 = {LCW{0,3}, LCW{}, LCW{5}, LCW{2,1}};
+  LCW a(std::initializer_list<LCW>{std::move(col0), std::move(col1), std::move(col2)});
+
+#else
   LCW a{LCW{LCW{1, 2}, LCW{7, 6, 5}}, LCW{LCW{5, 6}}, LCW{LCW{0, 3}, LCW{}, LCW{5}, LCW{2, 1}}};
+#endif
   FCW b{100, 200, 300};
 
   LCW expected_a{LCW{1, 2}, LCW{7, 6, 5}, LCW{5, 6}, LCW{0, 3}, LCW{}, LCW{5}, LCW{2, 1}};
@@ -240,7 +251,17 @@ TEST_F(ExplodeTest, NestedNulls)
   auto always_valid =
     cudf::detail::make_counting_transform_iterator(0, [](auto i) { return true; });
 
+#ifdef MGPU_BUILD
+  LCW col0{LCW{1,2},LCW{7,6,5}};
+  LCW list{LCW{null}, {1,2}};
+  auto sliced = cudf::slice(list, {0, 1}).front();
+  auto result = std::make_unique<cudf::column>(sliced);
+  LCW col1(true,1, std::move(result));
+  LCW col2 = {LCW{0,3}, LCW{5}, LCW{2,1}};
+  LCW a(std::initializer_list<LCW>{std::move(col0), std::move(col1), std::move(col2)}, valids);
+#else
   LCW a({LCW{LCW{1, 2}, LCW{7, 6, 5}}, LCW{LCW{null}}, LCW{LCW{0, 3}, LCW{5}, LCW{2, 1}}}, valids);
+#endif
   FCW b({100, null, 300}, valids);
 
   LCW expected_a{LCW{1, 2}, LCW{7, 6, 5}, LCW{0, 3}, LCW{5}, LCW{2, 1}};
@@ -272,9 +293,19 @@ TEST_F(ExplodeTest, NullsInNested)
   auto valids =
     cudf::detail::make_counting_transform_iterator(0, [](auto i) { return i % 2 == 0; });
 
+#ifdef MGPU_BUILD
+  LCW col0{LCW({1,null},valids),LCW{7,6,5}};
+  LCW list{LCW{5, 6}, {1,2}};
+  auto sliced = cudf::slice(list, {0, 1}).front();
+  auto result = std::make_unique<cudf::column>(sliced);
+  LCW col1(true,1, std::move(result));
+  LCW col2{LCW{0,3}, LCW{5}, LCW({2,null}, valids)};
+  LCW a(std::initializer_list<LCW>{std::move(col0), std::move(col1), std::move(col2)});
+#else
   LCW a({LCW{LCW({1, null}, valids), LCW{7, 6, 5}},
          LCW{LCW{5, 6}},
          LCW{LCW{0, 3}, LCW{5}, LCW({2, null}, valids)}});
+#endif
   FCW b({100, 200, 300});
 
   LCW expected_a{
@@ -307,9 +338,19 @@ TEST_F(ExplodeTest, NullsInNestedDoubleExplode)
   auto valids =
     cudf::detail::make_counting_transform_iterator(0, [](auto i) { return i % 2 == 0; });
 
+#ifdef MGPU_BUILD
+  LCW col0{LCW({1,null},valids),LCW{},LCW{7,6,5}};
+  LCW list{LCW{5, 6}, {1,2}};
+  auto sliced = cudf::slice(list, {0, 1}).front();
+  auto result = std::make_unique<cudf::column>(sliced);
+  LCW col1(true,1, std::move(result));
+  LCW col2{LCW{0,3}, LCW{5}, LCW({2,null}, valids)};
+  LCW a(std::initializer_list<LCW>{std::move(col0), std::move(col1), std::move(col2)});
+#else
   LCW a{LCW{LCW({1, null}, valids), LCW{}, LCW{7, 6, 5}},
         LCW{LCW{5, 6}},
         LCW{LCW{0, 3}, LCW{5}, LCW({2, null}, valids)}};
+#endif
   FCW b{100, 200, 300};
 
   FCW expected_a({1, null, 7, 6, 5, 5, 6, 0, 3, 5, 2, null}, {1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0});
@@ -342,9 +383,19 @@ TEST_F(ExplodeTest, NestedStructs)
   auto valids =
     cudf::detail::make_counting_transform_iterator(0, [](auto i) { return i % 2 == 0; });
 
+#ifdef MGPU_BUILD
+  LCW col0{LCW({1,null},valids),LCW{7,6,5}};
+  LCW list{LCW{5, 6}, {1,2}};
+  auto sliced = cudf::slice(list, {0, 1}).front();
+  auto result = std::make_unique<cudf::column>(sliced);
+  LCW col1(true,1, std::move(result));
+  LCW col2{LCW{0,3}, LCW{5}, LCW({2,null}, valids)};
+  LCW a(std::initializer_list<LCW>{std::move(col0), std::move(col1), std::move(col2)});
+#else
   LCW a({LCW{LCW({1, null}, valids), LCW{7, 6, 5}},
          LCW{LCW{5, 6}},
          LCW{LCW{0, 3}, LCW{5}, LCW({2, null}, valids)}});
+#endif
   FCW b1({100, 200, 300});
   cudf::test::strings_column_wrapper b2{"100", "200", "300"};
   cudf::test::structs_column_wrapper b({b1, b2});
@@ -513,11 +564,23 @@ TEST_F(ExplodeTest, SlicedList)
   auto valids =
     cudf::detail::make_counting_transform_iterator(0, [](auto i) { return i % 2 == 0; });
 
+#ifdef MGPU_BUILD
+  LCW col0{LCW({1, null},valids),LCW{7, 6, 5}};
+  LCW list{LCW{5, 6}, {1, 2}};
+  auto sliced = cudf::slice(list, {0, 1}).front();
+  auto result = std::make_unique<cudf::column>(sliced);
+  LCW col1(true,1, std::move(result));
+  LCW col2{LCW{0, 3}, LCW{5}, LCW({2, 1}, valids)};
+  LCW col3{LCW{8, 3}, LCW{}, LCW({4, 3, 1, 2}, valids)};
+  LCW col4{LCW{2, 3, 4}, LCW{9, 8}};
+  LCW a(std::initializer_list<LCW>{std::move(col0), std::move(col1), std::move(col2), std::move(col3), std::move(col4)});
+#else
   LCW a({LCW{LCW({1, 2}, valids), LCW{7, 6, 5}},
          LCW{LCW{5, 6}},
          LCW{LCW{0, 3}, LCW{5}, LCW({2, 1}, valids)},
          LCW{LCW{8, 3}, LCW{}, LCW({4, 3, 1, 2}, valids)},
          LCW{LCW{2, 3, 4}, LCW{9, 8}}});
+#endif
   FCW b({100, 200, 300, 400, 500});
 
   LCW expected_a{
@@ -852,7 +915,17 @@ TEST_F(ExplodeOuterTest, Nested)
   //    [[5, 6]]               200
   //    [[0, 3],[],[5],[2, 1]] 300
 
+#ifdef MGPU_BUILD
+  LCW col0{LCW{1,2},LCW{7,6,5}};
+  LCW list{LCW{5, 6}, {1,2}};
+  auto sliced = cudf::slice(list, {0, 1}).front();
+  auto result = std::make_unique<cudf::column>(sliced);
+  LCW col1(true,1, std::move(result));
+  LCW col2 = {LCW{0,3}, LCW{}, LCW{5}, LCW{2,1}};
+  LCW a(std::initializer_list<LCW>{std::move(col0), std::move(col1), std::move(col2)});
+#else
   LCW a{LCW{LCW{1, 2}, LCW{7, 6, 5}}, LCW{LCW{5, 6}}, LCW{LCW{0, 3}, LCW{}, LCW{5}, LCW{2, 1}}};
+#endif
   FCW b{100, 200, 300};
 
   LCW expected_a{LCW{1, 2}, LCW{7, 6, 5}, LCW{5, 6}, LCW{0, 3}, LCW{}, LCW{5}, LCW{2, 1}};
@@ -884,7 +957,17 @@ TEST_F(ExplodeOuterTest, NestedNulls)
   auto valids =
     cudf::detail::make_counting_transform_iterator(0, [](auto i) { return i % 2 == 0; });
 
+#ifdef MGPU_BUILD
+  LCW col0{LCW{1,2},LCW{7,6,5}};
+  LCW list{LCW{null}, {1,2}};
+  auto sliced = cudf::slice(list, {0, 1}).front();
+  auto result = std::make_unique<cudf::column>(sliced);
+  LCW col1(true,1, std::move(result));
+  LCW col2 = {LCW{0,3}, LCW{5}, LCW{2,1}};
+  LCW a(std::initializer_list<LCW>{std::move(col0), std::move(col1), std::move(col2)}, valids);
+#else
   LCW a({LCW{LCW{1, 2}, LCW{7, 6, 5}}, LCW{LCW{null}}, LCW{LCW{0, 3}, LCW{5}, LCW{2, 1}}}, valids);
+#endif
   FCW b({100, 200, 300});
 
   auto expected_valids =
@@ -917,9 +1000,19 @@ TEST_F(ExplodeOuterTest, NullsInNested)
   auto valids =
     cudf::detail::make_counting_transform_iterator(0, [](auto i) { return i % 2 == 0; });
 
+#ifdef MGPU_BUILD
+  LCW col0{LCW({1,null},valids),LCW{7,6,5}};
+  LCW list{LCW{5, 6}, {1,2}};
+  auto sliced = cudf::slice(list, {0, 1}).front();
+  auto result = std::make_unique<cudf::column>(sliced);
+  LCW col1(true,1, std::move(result));
+  LCW col2{LCW{0,3}, LCW{5}, LCW({2,null}, valids)};
+  LCW a(std::initializer_list<LCW>{std::move(col0), std::move(col1), std::move(col2)});
+#else
   LCW a({LCW{LCW({1, null}, valids), LCW{7, 6, 5}},
          LCW{LCW{5, 6}},
          LCW{LCW{0, 3}, LCW{5}, LCW({2, null}, valids)}});
+#endif
   FCW b({100, 200, 300});
 
   LCW expected_a{
@@ -952,9 +1045,19 @@ TEST_F(ExplodeOuterTest, NullsInNestedDoubleExplode)
   auto valids =
     cudf::detail::make_counting_transform_iterator(0, [](auto i) { return i % 2 == 0; });
 
+#ifdef MGPU_BUILD
+  LCW col0{LCW({1,null},valids),LCW{},LCW{7,6,5}};
+  LCW list{LCW{5, 6}, {1,2}};
+  auto sliced = cudf::slice(list, {0, 1}).front();
+  auto result = std::make_unique<cudf::column>(sliced);
+  LCW col1(true,1, std::move(result));
+  LCW col2{LCW{0,3}, LCW{5}, LCW({2,null}, valids)};
+  LCW a(std::initializer_list<LCW>{std::move(col0), std::move(col1), std::move(col2)});
+#else
   LCW a{LCW{LCW({1, null}, valids), LCW{}, LCW{7, 6, 5}},
         LCW{LCW{5, 6}},
         LCW{LCW{0, 3}, LCW{5}, LCW({2, null}, valids)}};
+#endif
   FCW b{100, 200, 300};
 
   FCW expected_a({1, null, null, 7, 6, 5, 5, 6, 0, 3, 5, 2, null},
@@ -989,9 +1092,19 @@ TEST_F(ExplodeOuterTest, NestedStructs)
   auto valids =
     cudf::detail::make_counting_transform_iterator(0, [](auto i) { return i % 2 == 0; });
 
+#ifdef MGPU_BUILD
+  LCW col0{LCW({1,null},valids),LCW{7,6,5}};
+  LCW list{LCW{5, 6}, {1,2}};
+  auto sliced = cudf::slice(list, {0, 1}).front();
+  auto result = std::make_unique<cudf::column>(sliced);
+  LCW col1(true,1, std::move(result));
+  LCW col2{LCW{0,3}, LCW{5}, LCW({2,null}, valids)};
+  LCW a(std::initializer_list<LCW>{std::move(col0), std::move(col1), std::move(col2)});
+#else
   LCW a({LCW{LCW({1, null}, valids), LCW{7, 6, 5}},
          LCW{LCW{5, 6}},
          LCW{LCW{0, 3}, LCW{5}, LCW({2, null}, valids)}});
+#endif
   FCW b1({100, 200, 300});
   cudf::test::strings_column_wrapper b2{"100", "200", "300"};
   cudf::test::structs_column_wrapper b({b1, b2});
@@ -1162,11 +1275,23 @@ TEST_F(ExplodeOuterTest, SlicedList)
   auto valids =
     cudf::detail::make_counting_transform_iterator(0, [](auto i) { return i % 2 == 0; });
 
+#ifdef MGPU_BUILD
+  LCW col0{LCW({1, null},valids),LCW{7, 6, 5}};
+  LCW list{LCW{5, 6}, {1, 2}};
+  auto sliced = cudf::slice(list, {0, 1}).front();
+  auto result = std::make_unique<cudf::column>(sliced);
+  LCW col1(true,1, std::move(result));
+  LCW col2{LCW{0, 3}, LCW{5}, LCW({2, 1}, valids)};
+  LCW col3{LCW{8, 3}, LCW{}, LCW({4, 3, 1, 2}, valids)};
+  LCW col4{LCW{2, 3, 4}, LCW{9, 8}};
+  LCW a(std::initializer_list<LCW>{std::move(col0), std::move(col1), std::move(col2), std::move(col3), std::move(col4)});
+#else
   LCW a({LCW{LCW({1, null}, valids), LCW{7, 6, 5}},
          LCW{LCW{5, 6}},
          LCW{LCW{0, 3}, LCW{5}, LCW({2, null}, valids)},
          LCW{LCW{8, 3}, LCW{}, LCW({4, null, 1, null}, valids)},
          LCW{LCW{2, 3, 4}, LCW{9, 8}}});
+#endif
   FCW b({100, 200, 300, 400, 500});
 
   LCW expected_a{

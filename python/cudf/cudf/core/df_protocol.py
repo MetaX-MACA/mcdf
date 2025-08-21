@@ -1,4 +1,6 @@
-# Copyright (c) 2021-2022, NVIDIA CORPORATION.
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
+# Copyright (c) 2021-2023, NVIDIA CORPORATION.
 
 import enum
 from collections import abc
@@ -15,7 +17,7 @@ from typing import (
 
 import cupy as cp
 import numpy as np
-from numba.cuda import as_cuda_array
+from numbax.cuda import as_cuda_array
 
 import cudf
 from cudf.core.buffer import Buffer, as_buffer
@@ -89,7 +91,7 @@ class _CuDFBuffer:
         """
         Pointer to start of the buffer as an integer.
         """
-        return self._buf.ptr
+        return self._buf.get_ptr(mode="write")
 
     def __dlpack__(self):
         # DLPack not implemented in NumPy yet, so leave it out here.

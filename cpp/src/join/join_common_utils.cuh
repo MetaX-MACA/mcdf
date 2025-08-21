@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -57,11 +61,22 @@ class make_pair_function {
   {
   }
 
+#ifdef issue_12127
+  __host__ __device__ __forceinline__ auto operator()(size_type i) const noexcept
+#else
   __device__ __forceinline__ auto operator()(size_type i) const noexcept
+#endif
   {
     // Compute the hash value of row `i`
     auto row_hash_value = remap_sentinel_hash(_hash(i), _empty_key_sentinel);
+#ifdef MGPU_BUILD
+    // issue-18441 cuco make pair will fail . add asm snop ,add print change to std::make_pair will fix. need more check.
+    // printf("asdf index i %d hash value %d \n", i, row_hash_value);
+    // __asm volatile("snop 1"::);
+    return std::make_pair(row_hash_value, T{i});
+#else
     return cuco::make_pair(row_hash_value, T{i});
+#endif
   }
 
  private:
@@ -278,7 +293,7 @@ __inline__ __device__ void add_pair_to_cache(const size_type first,
 }
 
 template <int num_warps, cudf::size_type output_cache_size>
-__device__ void flush_output_cache(const unsigned int activemask,
+__device__ void flush_output_cache(const cudf::bitmask_type activemask,
                                    const cudf::size_type max_size,
                                    const int warp_id,
                                    const int lane_id,
@@ -290,7 +305,11 @@ __device__ void flush_output_cache(const unsigned int activemask,
                                    size_type* join_output_r)
 {
   // count how many active threads participating here which could be less than warp_size
+#ifdef MGPU_BUILD
+  int num_threads               = __popcll(activemask);
+#else
   int num_threads               = __popc(activemask);
+#endif
   cudf::size_type output_offset = 0;
 
   if (0 == lane_id) { output_offset = atomicAdd(current_idx, current_idx_shared[warp_id]); }

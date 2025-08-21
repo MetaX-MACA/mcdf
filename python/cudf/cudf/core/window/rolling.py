@@ -1,8 +1,10 @@
-# Copyright (c) 2020-2022, NVIDIA CORPORATION
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
+# Copyright (c) 2020-2023, NVIDIA CORPORATION
 
 import itertools
 
-import numba
+import numbax as numba
 import pandas as pd
 from pandas.api.indexers import BaseIndexer
 
@@ -11,6 +13,7 @@ from cudf import _lib as libcudf
 from cudf.api.types import is_integer, is_number
 from cudf.core import column
 from cudf.core._compat import PANDAS_GE_150
+from cudf.core.buffer import acquire_spill_lock
 from cudf.core.column.column import as_column
 from cudf.core.mixins import Reducible
 from cudf.utils import cudautils
@@ -487,9 +490,11 @@ class Rolling(GetAttrGetItemMixin, Reducible):
         if is_integer(window):
             return window
         else:
-            return cudautils.window_sizes_from_offset(
-                self.obj.index._values.data_array_view, window
-            )
+            with acquire_spill_lock():
+                return cudautils.window_sizes_from_offset(
+                    self.obj.index._values.data_array_view(mode="write"),
+                    window,
+                )
 
     def __repr__(self):
         return "{} [window={},min_periods={},center={}]".format(
@@ -524,18 +529,23 @@ class RollingGroupby(Rolling):
 
         super().__init__(obj, window, min_periods=min_periods, center=center)
 
+    @acquire_spill_lock()
     def _window_to_window_sizes(self, window):
+        # The argument window can only be an integer or numpy.timedelta64
+        # This type conversion was done in the try block of Rolling._normalize(),
+        # which is on line 474 of this file
         if is_integer(window):
             return cudautils.grouped_window_sizes_from_offset(
-                column.arange(len(self.obj)).data_array_view,
+                column.arange(len(self.obj)).data_array_view(mode="read"),
                 self._group_starts,
                 window,
             )
         else:
+            # here the window is numpy.timedelta64
             return cudautils.grouped_window_sizes_from_offset(
-                self.obj.index._values.data_array_view,
+                self.obj.index._values.data_array_view(mode="read"),
                 self._group_starts,
-                window,
+                window.astype(int),  # cast to int before passing the C, where the window is expected as c_long
             )
 
     def _apply_agg(self, agg_name):

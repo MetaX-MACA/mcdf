@@ -139,8 +139,13 @@ TEST_F(ListOverlapTest, StringTestsNonNull)
 
   // Trivial cases - empty input.
   {
+#ifdef MGPU_BUILD
+    auto const lhs      = strings_lists(0,1, 1, strings_lists{strings_lists{},strings_lists{"1","abcd"}});
+    auto const rhs      = strings_lists(0,1, 1, strings_lists{strings_lists{},strings_lists{"2","fj"}});
+#else
     auto const lhs      = strings_lists{strings_lists{}};
     auto const rhs      = strings_lists{strings_lists{}};
+#endif
     auto const expected = bools_col{0};
 
     auto const results = cudf::lists::have_overlap(lists_cv{lhs}, lists_cv{rhs});

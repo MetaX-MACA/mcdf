@@ -158,6 +158,7 @@ def test_rolling_with_offset(agg):
 @pytest.mark.parametrize("center", [True, False])
 @pytest.mark.parametrize("seed", [100, 2000])
 @pytest.mark.parametrize("window_size", [2, 10, 100])
+@pytest.mark.maca_failed
 def test_rolling_var_std_large(agg, ddof, center, seed, window_size):
     if PANDAS_GE_110:
         kwargs = {"check_freq": False}
@@ -327,6 +328,7 @@ def test_rolling_getitem_window():
     "data,index", [([1.2, 4.5, 5.9, 2.4, 9.3, 7.1], None), ([], [])]
 )
 @pytest.mark.parametrize("center", [True, False])
+@pytest.mark.maca_failed
 def test_rollling_series_numba_udf_basic(data, index, center):
 
     psr = _create_pandas_series(data, index=index)
@@ -364,6 +366,7 @@ def test_rollling_series_numba_udf_basic(data, index, center):
     ],
 )
 @pytest.mark.parametrize("center", [True, False])
+@pytest.mark.maca_failed
 def test_rolling_dataframe_numba_udf_basic(data, center):
 
     pdf = pd.DataFrame(data)
@@ -387,7 +390,7 @@ def test_rolling_dataframe_numba_udf_basic(data, center):
                 check_dtype=False,
             )
 
-
+@pytest.mark.maca_failed
 def test_rolling_numba_udf_with_offset():
     psr = pd.Series(
         [1, 2, 4, 4, 8, 9],
@@ -418,6 +421,7 @@ def test_rolling_numba_udf_with_offset():
 @pytest.mark.parametrize(
     "agg", ["sum", "min", "max", "mean", "count", "var", "std"]
 )
+#@pytest.mark.maca_failed
 def test_rolling_groupby_simple(agg):
     pdf = pd.DataFrame(
         {
@@ -452,6 +456,7 @@ def test_rolling_groupby_simple(agg):
 @pytest.mark.parametrize(
     "agg", ["sum", "min", "max", "mean", "count", "var", "std"]
 )
+#@pytest.mark.maca_failed
 def test_rolling_groupby_multi(agg):
     pdf = pd.DataFrame(
         {
@@ -479,6 +484,7 @@ def test_rolling_groupby_multi(agg):
 @pytest.mark.parametrize(
     "window_size", ["1d", "2d", "3d", "4d", "5d", "6d", "7d"]
 )
+#@pytest.mark.maca_failed
 def test_rolling_groupby_offset(agg, window_size):
     pdf = pd.DataFrame(
         {

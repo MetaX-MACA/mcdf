@@ -67,7 +67,12 @@ TEST(StreamCheck, CatchFailedKernel)
   EXPECT_THROW(CUDF_CHECK_CUDA(stream.value()), cudf::cuda_error);
 }
 
+#ifdef MGPU_BUILD
+//  cuda asm not support on mgpu.
+__global__ void kernel() { __builtin_trap(); }
+#else
 __global__ void kernel() { asm("trap;"); }
+#endif
 
 TEST(DeathTest, CudaFatalError)
 {

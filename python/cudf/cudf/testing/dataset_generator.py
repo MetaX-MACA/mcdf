@@ -8,6 +8,7 @@
 import copy
 import random
 import string
+import uuid
 from multiprocessing import Pool
 
 import mimesis
@@ -457,8 +458,7 @@ def rand_dataframe(
                     cardinality=cardinality,
                     null_frequency=null_frequency,
                     generator=lambda cardinality=cardinality: [
-                        mimesis.random.random.randstr(unique=True, length=2000)
-                        for _ in range(cardinality)
+                        _unique_string() for _ in range(cardinality)
                     ],
                     is_sorted=False,
                     dtype="category",
@@ -502,7 +502,7 @@ def rand_dataframe(
                         cardinality=cardinality,
                         null_frequency=null_frequency,
                         generator=lambda cardinality=cardinality: [
-                            mimesis.random.random.generate_string(
+                            mimesis.random.random._generate_string(
                                 string.printable,
                                 np.random.randint(
                                     low=0,
@@ -847,3 +847,6 @@ def create_nested_struct_type(max_types_at_each_level, nesting_level):
         else:
             type_dict[str(name)] = cudf.dtype(type_)
     return cudf.StructDtype(type_dict)
+
+def _unique_string() -> str:
+    return str(uuid.uuid4()).replace("-", "")

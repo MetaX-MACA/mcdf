@@ -1,3 +1,5 @@
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
 # Copyright (c) 2020-2022, NVIDIA CORPORATION.
 
 cimport cython
@@ -22,7 +24,7 @@ from libcpp cimport bool
 from libcpp.memory cimport unique_ptr
 from libcpp.utility cimport move
 
-from rmm._lib.memory_resource cimport get_current_device_resource
+from rmmx._lib.memory_resource cimport get_current_device_resource
 
 import cudf
 from cudf._lib.types import (

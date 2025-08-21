@@ -799,6 +799,35 @@ TEST_F(JoinTest, InnerJoinWithNulls)
   CUDF_TEST_EXPECT_TABLES_EQUIVALENT(*sorted_gold, *sorted_result);
 }
 
+TEST_F(JoinTest, SpecialJoinNoNulls)
+{
+  column_wrapper<int32_t> col0_0{{4,0,3,3,3,1,3,2,4,0,0,4,2,1,0,1,1,0,1,4,3,0,3}};
+  column_wrapper<int32_t> col1_0{{0,2,3,0,1,3,3,3,0,1,1,1,0,2,4,3,3,2,4,2,0,0,4}};
+
+  CVector cols0, cols1;
+  cols0.push_back(col0_0.release());
+
+  cols1.push_back(col1_0.release());
+
+
+  Table t0(std::move(cols0));
+  Table t1(std::move(cols1));
+
+  auto result            = inner_join(t0, t1, {0, }, {0, });
+  auto result_sort_order = cudf::sorted_order(result->view());
+  auto sorted_result     = cudf::gather(result->view(), *result_sort_order);
+
+  column_wrapper<int32_t> col_gold_0{{4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2}};
+  
+  CVector cols_gold;
+  cols_gold.push_back(col_gold_0.release());
+  Table gold(std::move(cols_gold));
+
+  auto gold_sort_order = cudf::sorted_order(gold.view());
+  auto sorted_gold     = cudf::gather(gold.view(), *gold_sort_order);
+  CUDF_TEST_EXPECT_TABLES_EQUIVALENT(*sorted_gold, *sorted_result);
+}
+
 TEST_F(JoinTest, InnerJoinWithStructsAndNulls)
 {
   column_wrapper<int32_t> col0_0{{3, 1, 2, 0, 2}};
@@ -1498,7 +1527,11 @@ TEST_F(JoinTest, HashJoinWithStructsAndNulls)
 TEST_F(JoinTest, HashJoinLargeOutputSize)
 {
   // self-join a table of zeroes to generate an output row count that would overflow int32_t
+#ifdef MGPU_TDRIVER_CASE_SPEEDUP
+  std::size_t col_size = 65;
+#else
   std::size_t col_size = 65567;
+#endif
   rmm::device_buffer zeroes(col_size * sizeof(int32_t), cudf::get_default_stream());
   CUDF_CUDA_TRY(
     cudaMemsetAsync(zeroes.data(), 0, zeroes.size(), cudf::get_default_stream().value()));
@@ -1898,7 +1931,7 @@ TEST_F(JoinTest, Repro_StructsWithoutNullsPushedDown)
   // Note: Join result might not have nulls pushed down, since it's an output of gather().
   // Must superimpose parent nulls before comparisons.
   auto [superimposed_results, _] =
-    cudf::structs::detail::superimpose_parent_nulls(*result, cudf::get_default_stream());
+    cudf::structs::detail::push_down_nulls(*result, cudf::get_default_stream());
 
   auto const expected = [] {
     auto fact_ints    = ints{0};

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019-2022, NVIDIA CORPORATION.
+ * Copyright (c) 2019-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,7 +32,11 @@
 
 struct BitmaskUtilitiesTest : public cudf::test::BaseFixture {
 };
-
+#ifdef MGPU_BUILD
+#define WARP_SIZE 64
+#else
+#define WARP_SIZE 32
+#endif
 TEST_F(BitmaskUtilitiesTest, StateNullCount)
 {
   EXPECT_EQ(0, cudf::state_null_count(cudf::mask_state::UNALLOCATED, 42));
@@ -58,10 +62,21 @@ TEST_F(BitmaskUtilitiesTest, NumBitmaskWords)
   EXPECT_EQ(1, cudf::num_bitmask_words(1));
   EXPECT_EQ(1, cudf::num_bitmask_words(31));
   EXPECT_EQ(1, cudf::num_bitmask_words(32));
+#ifdef MGPU_BUILD
+// mgpu use 64 bit for a warp.
+  EXPECT_EQ(1, cudf::num_bitmask_words(33));
+  EXPECT_EQ(1, cudf::num_bitmask_words(63));
+  EXPECT_EQ(1, cudf::num_bitmask_words(64));
+  EXPECT_EQ(2, cudf::num_bitmask_words(65));
+  EXPECT_EQ(2, cudf::num_bitmask_words(127));
+  EXPECT_EQ(2, cudf::num_bitmask_words(128));
+  EXPECT_EQ(3, cudf::num_bitmask_words(129));
+#else
   EXPECT_EQ(2, cudf::num_bitmask_words(33));
   EXPECT_EQ(2, cudf::num_bitmask_words(63));
   EXPECT_EQ(2, cudf::num_bitmask_words(64));
   EXPECT_EQ(3, cudf::num_bitmask_words(65));
+#endif
 }
 
 struct CountBitmaskTest : public cudf::test::BaseFixture {
@@ -90,8 +105,13 @@ rmm::device_uvector<cudf::bitmask_type> make_mask(cudf::size_type size, bool fil
       size, cudf::get_default_stream());
   } else {
     auto ret = rmm::device_uvector<cudf::bitmask_type>(size, cudf::get_default_stream());
+    //implicit conversion from 'cudf::bitmask_type' (aka 'unsigned long long') to 'int' changes value from 18446744073709551615 to -1 [-Werror,-Wconstant-conversion]
     CUDF_CUDA_TRY(cudaMemsetAsync(ret.data(),
+#ifdef MGPU_BUILD
+                                  ~0,
+#else
                                   ~cudf::bitmask_type{0},
+#endif
                                   size * sizeof(cudf::bitmask_type),
                                   cudf::get_default_stream().value()));
     return ret;
@@ -534,13 +554,13 @@ void cleanEndWord(rmm::device_buffer& mask, int begin_bit, int end_bit)
 
   auto number_of_mask_words = cudf::num_bitmask_words(static_cast<size_t>(end_bit - begin_bit));
   auto number_of_bits       = end_bit - begin_bit;
-  if (number_of_bits % 32 != 0) {
+  if (number_of_bits % WARP_SIZE != 0) {
     cudf::bitmask_type end_mask = 0;
-    CUDF_CUDA_TRY(cudaMemcpy(
-      &end_mask, ptr + number_of_mask_words - 1, sizeof(end_mask), cudaMemcpyDeviceToHost));
-    end_mask = end_mask & ((1 << (number_of_bits % 32)) - 1);
-    CUDF_CUDA_TRY(cudaMemcpy(
-      ptr + number_of_mask_words - 1, &end_mask, sizeof(end_mask), cudaMemcpyHostToDevice));
+    CUDF_CUDA_TRY(
+      cudaMemcpy(&end_mask, ptr + number_of_mask_words - 1, sizeof(end_mask), cudaMemcpyDefault));
+    end_mask = end_mask & ((1 << (number_of_bits % WARP_SIZE)) - 1);
+    CUDF_CUDA_TRY(
+      cudaMemcpy(ptr + number_of_mask_words - 1, &end_mask, sizeof(end_mask), cudaMemcpyDefault));
   }
 }
 

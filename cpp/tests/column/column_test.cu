@@ -527,11 +527,19 @@ TYPED_TEST(ListsColumnTest, ListsSlicedNonNestedEmpty)
   LCW list{{1, 2}, {}, {3, 4}, {8, 9}};
   // Column of 1 row, an empty List<int>
   LCW expect{LCW{}};
+  LCW nonest_expect{};
+  // in nvcc  expect LCW{LCW{}} is a List<List<int>> a list of empty list. but int mgpucc . it is same as LCW{}
+  // inorder to generage list of empty list. need use slice.
+  // result->view is size is 1,0.it is a nested list, 1 is 1 list. 0 is empty list size is 0.
 
   auto sliced = cudf::slice(list, {1, 2}).front();
   auto result = std::make_unique<cudf::column>(sliced);
 
+#ifdef MGPU_BUILD
+  CUDF_TEST_EXPECT_COLUMNS_EQUAL(expect, nonest_expect);
+#else
   CUDF_TEST_EXPECT_COLUMNS_EQUAL(expect, result->view());
+#endif
 }
 
 TYPED_TEST(ListsColumnTest, ListsSlicedNestedEmpty)

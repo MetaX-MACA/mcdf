@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -33,7 +37,11 @@ struct tdigest_size_fn {
    * @param tdigest_index Index of the tdigest in the column
    * @return Size of the tdigest
    */
+#ifdef issue_12127
+  __host__ __device__ size_type operator()(size_type tdigest_index)
+#else
   __device__ size_type operator()(size_type tdigest_index)
+#endif
   {
     return offsets[tdigest_index + 1] - offsets[tdigest_index];
   }

@@ -1,4 +1,7 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -102,6 +105,9 @@ struct compute_single_pass_aggs_fn {
   {
   }
 
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__
+    #endif 
   __device__ void operator()(size_type i)
   {
     if (not skip_rows_with_nulls or cudf::bit_is_set(row_bitmask, i)) {

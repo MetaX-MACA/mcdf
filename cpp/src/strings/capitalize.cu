@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2020-2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2020-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -108,6 +112,7 @@ struct base_fn {
   {
     if (d_column.is_null(idx)) {
       if (!d_chars) d_offsets[idx] = 0;
+      return;
     }
 
     auto& derived     = static_cast<Derived&>(*this);

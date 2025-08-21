@@ -1,4 +1,7 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+/*
  * Copyright (c) 2017-2022, NVIDIA CORPORATION.  All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -355,6 +358,10 @@ class concurrent_unordered_map {
    * @param k The key to search for
    * @return An iterator to the key if it exists, else map.end()
    */
+   // will remove reg spill. but not good for stp ldp 
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__
+    #endif 
   __device__ const_iterator find(key_type const& k) const
   {
     size_type const key_hash = m_hf(k);

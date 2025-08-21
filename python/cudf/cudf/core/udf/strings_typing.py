@@ -1,11 +1,13 @@
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
 # Copyright (c) 2022, NVIDIA CORPORATION.
 
 import operator
 
-from numba import types
-from numba.core.typing import signature as nb_signature
-from numba.core.typing.templates import AbstractTemplate, AttributeTemplate
-from numba.cuda.cudadecl import registry as cuda_decl_registry
+from numbax import types
+from numbax.core.typing import signature as nb_signature
+from numbax.core.typing.templates import AbstractTemplate, AttributeTemplate
+from numbax.cuda.cudadecl import registry as cuda_decl_registry
 
 from strings_udf._typing import (
     StringView,

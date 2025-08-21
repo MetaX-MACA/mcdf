@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -35,7 +39,12 @@ namespace cudf {
 namespace {
 struct tile_functor {
   size_type count;
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  size_type __host__ __device__ operator()(size_type i) { return i % count; }
+#else
   size_type __device__ operator()(size_type i) { return i % count; }
+#endif
 };
 
 }  // anonymous namespace

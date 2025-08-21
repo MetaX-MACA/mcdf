@@ -266,9 +266,16 @@ TYPED_TEST(GroupbyMergeListsTypedTest, InputHasListsOfLists)
     lists_col{lists_col{}, lists_col{8, 9}},     // key = 1
     lists_col{lists_col{11}, lists_col{12, 13}}  // key = 3
   };
+#ifdef MGPU_BUILD
+  lists_col list_of_empty_list(0,1, 1, lists_col{lists_col{}, lists_col{1234,1234}});
+#endif
   auto const lists3 = lists_col{
     lists_col{lists_col{14}, lists_col{15, 16, 17, 18}},             // key = 2
+#ifdef MGPU_BUILD
+    std::move(list_of_empty_list),                                   // key = 3
+#else
     lists_col{lists_col{}},                                          // key = 3
+#endif
     lists_col{lists_col{17, 18, 19, 20, 21}, lists_col{18, 19, 20}}  // key = 4
   };
 

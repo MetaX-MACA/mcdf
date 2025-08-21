@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -112,7 +116,11 @@ std::unique_ptr<column> concatenate_and_gather_lists(host_span<column_view const
 
   // Generate the gather map that interleaves the input columns.
   auto const iter_gather = cudf::detail::make_counting_transform_iterator(
+#ifdef issue_12127
+    0, [num_cols, num_input_rows] __host__ __device__(auto const idx) {
+#else
     0, [num_cols, num_input_rows] __device__(auto const idx) {
+#endif
       auto const source_col_idx = idx % num_cols;
       auto const source_row_idx = idx / num_cols;
       return source_col_idx * num_input_rows + source_row_idx;

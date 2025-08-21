@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2020-2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2020-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -120,7 +124,11 @@ struct minmax_binary_op
  */
 template <typename T>
 struct create_minmax {
+#ifdef issue_12127
+  __host__ __device__ minmax_pair<T> operator()(T e) { return minmax_pair<T>{e}; }
+#else
   __device__ minmax_pair<T> operator()(T e) { return minmax_pair<T>{e}; }
+#endif
 };
 
 /**
@@ -130,7 +138,11 @@ struct create_minmax {
  */
 template <typename T>
 struct create_minmax_with_nulls {
+#ifdef issue_12127
+  __host__ __device__ minmax_pair<T> operator()(thrust::pair<T, bool> i)
+#else
   __device__ minmax_pair<T> operator()(thrust::pair<T, bool> i)
+#endif
   {
     return i.second ? minmax_pair<T>{i.first} : minmax_pair<T>{};
   }
@@ -175,7 +187,11 @@ struct minmax_functor {
    */
   template <typename T, typename ResultType = minmax_pair<T>>
   struct assign_min_max {
+#ifdef issue_12127
+    __host__ __device__ void operator()()
+#else
     __device__ void operator()()
+#endif
     {
       *min_data = result->min_val;
       *max_data = result->max_val;
@@ -218,7 +234,7 @@ struct minmax_functor {
     using OutputType = minmax_pair<cudf::string_view>;
     OutputType host_result;
     CUDF_CUDA_TRY(cudaMemcpyAsync(
-      &host_result, dev_result.data(), sizeof(OutputType), cudaMemcpyDeviceToHost, stream.value()));
+      &host_result, dev_result.data(), sizeof(OutputType), cudaMemcpyDefault, stream.value()));
     // strings are copied to create the scalars here
     return {std::make_unique<string_scalar>(host_result.min_val, true, stream, mr),
             std::make_unique<string_scalar>(host_result.max_val, true, stream, mr)};
@@ -237,7 +253,7 @@ struct minmax_functor {
     using OutputType = minmax_pair<T>;
     OutputType host_result;
     CUDF_CUDA_TRY(cudaMemcpyAsync(
-      &host_result, dev_result.data(), sizeof(OutputType), cudaMemcpyDeviceToHost, stream.value()));
+      &host_result, dev_result.data(), sizeof(OutputType), cudaMemcpyDefault, stream.value()));
     // get the keys for those indexes
     auto const keys = dictionary_column_view(col).keys();
     return {get_element(keys, static_cast<size_type>(host_result.min_val), stream, mr),

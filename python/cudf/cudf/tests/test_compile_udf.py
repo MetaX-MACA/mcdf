@@ -1,8 +1,10 @@
 # Copyright (c) 2021, NVIDIA CORPORATION.
 
-from numba import types
+from numbax import types
 
 from cudf.utils import cudautils
+
+import pytest
 
 
 def setup_function():
@@ -12,13 +14,14 @@ def setup_function():
 def assert_cache_size(size):
     assert cudautils._udf_code_cache.currsize == size
 
-
+@pytest.mark.skip(reason="udf is not supported on mgpu")
 def test_first_compile_sets_cache_entry():
     # The first compilation should put an entry in the cache
     cudautils.compile_udf(lambda x: x + 1, (types.float32,))
     assert_cache_size(1)
 
 
+@pytest.mark.skip(reason="udf is not supported on mgpu")
 def test_code_cache_same_code_different_function_hit():
     # Compilation of a distinct function with the same code and signature
     # should reuse the cached entry
@@ -30,6 +33,7 @@ def test_code_cache_same_code_different_function_hit():
     assert_cache_size(1)
 
 
+@pytest.mark.skip(reason="udf is not supported on mgpu")
 def test_code_cache_different_types_miss():
     # Compilation of a distinct function with the same code but different types
     # should create an additional cache entry
@@ -41,6 +45,7 @@ def test_code_cache_different_types_miss():
     assert_cache_size(2)
 
 
+@pytest.mark.skip(reason="udf is not supported on mgpu")
 def test_code_cache_different_cvars_miss():
     # Compilation of a distinct function with the same types and code as an
     # existing entry but different closure variables should create an
@@ -56,6 +61,7 @@ def test_code_cache_different_cvars_miss():
     assert_cache_size(2)
 
 
+@pytest.mark.skip(reason="udf is not supported on mgpu")
 def test_lambda_in_loop_code_cached():
     # Compiling a UDF defined in a loop should result in the code cache being
     # reused for each loop iteration after the first. We check for this by

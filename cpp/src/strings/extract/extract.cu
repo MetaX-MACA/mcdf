@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -40,7 +44,7 @@ namespace cudf {
 namespace strings {
 namespace detail {
 
-namespace {
+namespace extract_cu{
 
 using string_index_pair = thrust::pair<const char*, size_type>;
 
@@ -67,11 +71,17 @@ struct extract_fn {
       if (d_prog.find(prog_idx, d_str, begin, end) > 0) {
         for (auto col_idx = 0; col_idx < groups; ++col_idx) {
           auto const extracted = d_prog.extract(prog_idx, d_str, begin, end, col_idx);
+          //  issue-12598 mccub optional value() not support device code. it need a experimental feature. mgpu will not support it.
+          bool has_value = true;
+          //  handles empty strings. for empty end will be 0 . conflict with this result
+          if(extracted.first ==0 && extracted.second == -1 ){
+            has_value = false;
+          }
           d_output[col_idx]    = [&] {
-            if (!extracted) return string_index_pair{nullptr, 0};
-            auto const offset = d_str.byte_offset((*extracted).first);
+            if (!has_value) return string_index_pair{nullptr, 0};
+            auto const offset = d_str.byte_offset((extracted).first);
             return string_index_pair{d_str.data() + offset,
-                                     d_str.byte_offset((*extracted).second) - offset};
+                                     d_str.byte_offset((extracted).second) - offset};
           }();
         }
         return;
@@ -103,7 +113,7 @@ std::unique_ptr<table> extract(strings_column_view const& input,
 
   auto const d_strings = column_device_view::create(input.parent(), stream);
 
-  launch_for_each_kernel(extract_fn{*d_strings, d_indices}, *d_prog, input.size(), stream);
+  launch_for_each_kernel(extract_cu::extract_fn{*d_strings, d_indices}, *d_prog, input.size(), stream);
 
   // build a result column for each group
   std::vector<std::unique_ptr<column>> results(groups);

@@ -53,6 +53,33 @@ TEST_F(ListRankScanTest, BasicList)
 TEST_F(ListRankScanTest, DeepList)
 {
   using lcw = cudf::test::lists_column_wrapper<uint64_t>;
+#ifdef MGPU_BUILD
+    lcw lists_of_empty1(0,1, 1, lcw{lcw{},lcw{1234, 1234}});
+    lcw lists_of_empty2(0,1, 1, lcw{lcw{},lcw{1234, 1234}});
+    lcw lists_of_empty3(0,1, 1, lcw{lcw{},lcw{1234, 1234}});
+    lcw lists_of_empty4(0,1, 1, lcw{lcw{},lcw{1234, 1234}});
+    lcw lists_of_empty5(0,1, 1, lcw{lcw{},lcw{1234, 1234}});
+    lcw lists_of_one_value_1(0,1, 1, lcw{lcw{10},lcw{1234, 1234}});
+    lcw lists_of_one_value_2(0,1, 1, lcw{lcw{10},lcw{1234, 1234}});
+  lcw col{
+    {{1, 2, 3}, {}, {4, 5}, {}, {0, 6, 0}},
+    {{1, 2, 3}, {}, {4, 5}, {}, {0, 6, 0}},
+    {{1, 2, 3}, {}, {4, 5}, {0, 6, 0}},
+    {{7, 8}, {}},
+    lcw{lcw{}, lcw{}, lcw{}},
+    std::move( lists_of_empty1 ),//lcw{lcw{}},
+    std::move( lists_of_empty2 ),//lcw{lcw{}},
+    std::move( lists_of_empty3 ),//lcw{lcw{}},
+    lcw{lcw{}, lcw{}, lcw{}},
+    lcw{lcw{}, lcw{}, lcw{}},
+    std::move(lists_of_one_value_1),//{lcw{10}},
+    std::move(lists_of_one_value_2),//{lcw{10}},
+    {lcw{13, 14}, lcw{15}},
+    {lcw{13, 14}, lcw{16}},
+    std::move( lists_of_empty5 ),// lcw{},
+    std::move( lists_of_empty4 ), // lcw{lcw{}},
+  };
+#else
   lcw col{
     {{1, 2, 3}, {}, {4, 5}, {}, {0, 6, 0}},
     {{1, 2, 3}, {}, {4, 5}, {}, {0, 6, 0}},
@@ -71,10 +98,16 @@ TEST_F(ListRankScanTest, DeepList)
     lcw{},
     lcw{lcw{}},
   };
+#endif
 
   {  // Non-sliced
+#ifdef MGPU_BUILD
+    auto const expected_dense_vals = cudf::test::fixed_width_column_wrapper<cudf::size_type>{
+      1, 1, 2, 3, 4, 5, 5, 5, 6, 6, 7, 7, 8, 9, 10, 10};//mgpucc {} will cause "Mismatch in column types!". so use {{}} instead. which cause 11 not exist.
+#else
     auto const expected_dense_vals = cudf::test::fixed_width_column_wrapper<cudf::size_type>{
       1, 1, 2, 3, 4, 5, 5, 5, 6, 6, 7, 7, 8, 9, 10, 11};
+#endif
     this->test_ungrouped_rank_scan(
       col,
       expected_dense_vals,

@@ -1,15 +1,15 @@
 # Copyright (c) 2022, NVIDIA CORPORATION.
 
-import numba
+import numbax as numba
 import numpy as np
 import pandas as pd
 import pytest
-from numba import cuda
-from numba.core.typing import signature as nb_signature
-from numba.types import CPointer, void
+from numbax import cuda
+from numbax.core.typing import signature as nb_signature
+from numbax.types import CPointer, void
 
 import cudf
-import rmm
+import rmmx
 from cudf.testing._utils import assert_eq
 
 import strings_udf
@@ -59,7 +59,7 @@ def run_udf_test(data, func, dtype):
     comparing it with the equivalent pandas result
     """
     if dtype == "str":
-        output = rmm.DeviceBuffer(size=len(data) * udf_string.size_bytes)
+        output = rmmx.DeviceBuffer(size=len(data) * udf_string.size_bytes)
     else:
         dtype = np.dtype(dtype)
         output = cudf.core.column.column_empty(len(data), dtype=dtype)

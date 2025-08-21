@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -51,7 +55,12 @@ class split_device_span {
   using reference       = T&;
   using const_reference = T const&;
 
+#ifdef MGPU_BUILD
+// head uninit will cause error. mgpu uninit the params on default.
+  split_device_span():_head{},_tail{}{};
+#else
   split_device_span() = default;
+#endif
 
   explicit constexpr split_device_span(device_span<T> head, device_span<T> tail = {})
     : _head{head}, _tail{tail}

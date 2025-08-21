@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -52,9 +56,14 @@ std::unique_ptr<column> group_count_valid(column_view const& values,
 
     // make_validity_iterator returns a boolean iterator that sums to 1 (1+1=1)
     // so we need to transform it to cast it to an integer type
+//  issue-11483 not fixed now. add __host __ temp for build
     auto bitmask_iterator =
       thrust::make_transform_iterator(cudf::detail::make_validity_iterator(*values_view),
+#ifdef MGPU_BUILD
+                                      [] __host__ __device__(auto b) { return static_cast<size_type>(b); });
+#else
                                       [] __device__(auto b) { return static_cast<size_type>(b); });
+#endif
 
     thrust::reduce_by_key(rmm::exec_policy(stream),
                           group_labels.begin(),

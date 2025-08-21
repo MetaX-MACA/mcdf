@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -897,14 +901,15 @@ __device__ thrust::pair<parse_result, json_output> get_json_object_single(
  * @param out_valid_count Output count of # of valid bits
  * @param options Options controlling behavior
  */
-template <int block_size>
+//  issue-12598 mccub optional value() not support device code. it need a experimental feature. mgpu will not support it.
+template <int block_size,bool has_value>
 __launch_bounds__(block_size) __global__
   void get_json_object_kernel(column_device_view col,
                               path_operator const* const commands,
                               offset_type* output_offsets,
-                              thrust::optional<char*> out_buf,
-                              thrust::optional<bitmask_type*> out_validity,
-                              thrust::optional<size_type*> out_valid_count,
+                              char* out_buf,
+                              bitmask_type* out_validity,
+                              size_type* out_valid_count,
                               get_json_object_options options)
 {
   size_type tid    = threadIdx.x + (blockDim.x * blockIdx.x);
@@ -912,15 +917,19 @@ __launch_bounds__(block_size) __global__
 
   size_type warp_valid_count{0};
 
+#ifdef MGPU_BUILD
+  auto active_threads = __ballot_sync(0xffff'ffff'ffff'ffffull, tid < col.size());
+#else
   auto active_threads = __ballot_sync(0xffff'ffffu, tid < col.size());
+#endif
   while (tid < col.size()) {
     bool is_valid         = false;
     string_view const str = col.element<string_view>(tid);
     size_type output_size = 0;
     if (str.size_bytes() > 0) {
-      char* dst = out_buf.has_value() ? out_buf.value() + output_offsets[tid] : nullptr;
+      char* dst = has_value? out_buf + output_offsets[tid] : nullptr;
       size_t const dst_size =
-        out_buf.has_value() ? output_offsets[tid + 1] - output_offsets[tid] : 0;
+        has_value ? output_offsets[tid + 1] - output_offsets[tid] : 0;
 
       parse_result result;
       json_output out;
@@ -932,15 +941,23 @@ __launch_bounds__(block_size) __global__
 
     // filled in only during the precompute step. during the compute step, the offsets
     // are fed back in so we do -not- want to write them out
-    if (!out_buf.has_value()) { output_offsets[tid] = static_cast<offset_type>(output_size); }
+    if (!has_value) { output_offsets[tid] = static_cast<offset_type>(output_size); }
 
     // validity filled in only during the output step
-    if (out_validity.has_value()) {
+    if (has_value) {
+#ifdef MGPU_BUILD
+      bitmask_type mask = __ballot_sync(active_threads, is_valid);
+#else
       uint32_t mask = __ballot_sync(active_threads, is_valid);
+#endif
       // 0th lane of the warp writes the validity
       if (!(tid % cudf::detail::warp_size)) {
-        out_validity.value()[cudf::word_index(tid)] = mask;
+        out_validity[cudf::word_index(tid)] = mask;
+#ifdef MGPU_BUILD
+        warp_valid_count += __popcll(mask);
+#else
         warp_valid_count += __popc(mask);
+#endif
       }
     }
 
@@ -952,7 +969,7 @@ __launch_bounds__(block_size) __global__
   if (out_valid_count) {
     size_type block_valid_count =
       cudf::detail::single_lane_block_sum_reduce<block_size, 0>(warp_valid_count);
-    if (threadIdx.x == 0) { atomicAdd(out_valid_count.value(), block_valid_count); }
+    if (threadIdx.x == 0) { atomicAdd(out_valid_count, block_valid_count); }
   }
 }
 
@@ -969,6 +986,8 @@ std::unique_ptr<cudf::column> get_json_object(cudf::strings_column_view const& c
   auto preprocess = build_command_buffer(json_path, stream);
   CUDF_EXPECTS(std::get<1>(preprocess) <= max_command_stack_depth,
                "Encountered JSONPath string that is too complex");
+
+  if (col.is_empty()) return make_empty_column(type_id::STRING);
 
   // allocate output offsets buffer.
   auto offsets = cudf::make_fixed_width_column(
@@ -989,14 +1008,14 @@ std::unique_ptr<cudf::column> get_json_object(cudf::strings_column_view const& c
   cudf::detail::grid_1d const grid{col.size(), block_size};
   auto cdv = column_device_view::create(col.parent(), stream);
   // preprocess sizes (returned in the offsets buffer)
-  get_json_object_kernel<block_size>
+  get_json_object_kernel<block_size,false>
     <<<grid.num_blocks, grid.num_threads_per_block, 0, stream.value()>>>(
       *cdv,
       std::get<0>(preprocess).value().data(),
       offsets_view.head<offset_type>(),
-      thrust::nullopt,
-      thrust::nullopt,
-      thrust::nullopt,
+      nullptr,
+      nullptr,
+      nullptr,
       options);
 
   // convert sizes to offsets
@@ -1020,7 +1039,7 @@ std::unique_ptr<cudf::column> get_json_object(cudf::strings_column_view const& c
   cudf::mutable_column_view chars_view(*chars);
   rmm::device_scalar<size_type> d_valid_count{0, stream};
 
-  get_json_object_kernel<block_size>
+  get_json_object_kernel<block_size,true>
     <<<grid.num_blocks, grid.num_threads_per_block, 0, stream.value()>>>(
       *cdv,
       std::get<0>(preprocess).value().data(),

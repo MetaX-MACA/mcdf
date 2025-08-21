@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -45,6 +49,43 @@ T random_int(T min, T max)
 
   return uniform(engine);
 }
+// issue-18749  mgpucc donot support template operator(thrust pair operator+) spec after DeviceSum which has defined in some header file. 
+// place operator + before DeviceSumMxcc to avoid compile error
+// operator+ defined for pair iterator reduction
+template <typename T>
+__device__ thrust::pair<T, bool> operator+(thrust::pair<T, bool> lhs, thrust::pair<T, bool> rhs)
+{
+  return thrust::pair<T, bool>{lhs.first * lhs.second + rhs.first * rhs.second,
+                               lhs.second + rhs.second};
+}
+
+struct DeviceSumMxcc {
+  template <typename T, std::enable_if_t<!cudf::is_timestamp<T>()>* = nullptr>
+  CUDF_HOST_DEVICE inline auto operator()(const T& lhs, const T& rhs) -> decltype(lhs + rhs)
+  {
+    return lhs + rhs;
+  }
+
+  template <typename T, std::enable_if_t<cudf::is_timestamp<T>()>* = nullptr>
+  static constexpr T identity()
+  {
+    return T{typename T::duration{0}};
+  }
+
+  template <typename T,
+            std::enable_if_t<!cudf::is_timestamp<T>() && !cudf::is_fixed_point<T>()>* = nullptr>
+  static constexpr T identity()
+  {
+    return T{0};
+  }
+
+  template <typename T, std::enable_if_t<cudf::is_fixed_point<T>()>* = nullptr>
+  static constexpr T identity()
+  {
+    CUDF_FAIL("fixed_point does not yet support device operator identity");
+    return T{};
+  }
+};
 
 // -----------------------------------------------------------------------------
 template <typename InputIterator, typename OutputIterator, typename T>
@@ -53,14 +94,14 @@ inline auto reduce_by_cub(OutputIterator result, InputIterator d_in, int num_ite
   size_t temp_storage_bytes = 0;
 
   cub::DeviceReduce::Reduce(
-    nullptr, temp_storage_bytes, d_in, result, num_items, cudf::DeviceSum{}, init);
+    nullptr, temp_storage_bytes, d_in, result, num_items, DeviceSumMxcc{}, init);
 
   // Allocate temporary storage
   rmm::device_buffer d_temp_storage(temp_storage_bytes, cudf::get_default_stream());
 
   // Run reduction
   cub::DeviceReduce::Reduce(
-    d_temp_storage.data(), temp_storage_bytes, d_in, result, num_items, cudf::DeviceSum{}, init);
+    d_temp_storage.data(), temp_storage_bytes, d_in, result, num_items, DeviceSumMxcc{}, init);
 
   return temp_storage_bytes;
 }
@@ -104,7 +145,7 @@ void raw_stream_bench_thrust(cudf::column_view& col, rmm::device_uvector<T>& res
   T init{0};
   auto d_in  = col.data<T>();
   auto d_end = d_in + col.size();
-  thrust::reduce(thrust::device, d_in, d_end, init, cudf::DeviceSum{});
+  thrust::reduce(thrust::device, d_in, d_end, init, DeviceSumMxcc{});
 }
 
 template <typename T, bool has_null>
@@ -117,11 +158,11 @@ void iterator_bench_thrust(cudf::column_view& col, rmm::device_uvector<T>& resul
   if (has_null) {
     auto d_in  = cudf::detail::make_null_replacement_iterator(*d_col, init);
     auto d_end = d_in + col.size();
-    thrust::reduce(thrust::device, d_in, d_end, init, cudf::DeviceSum{});
+    thrust::reduce(thrust::device, d_in, d_end, init, DeviceSumMxcc{});
   } else {
     auto d_in  = d_col->begin<T>();
     auto d_end = d_in + col.size();
-    thrust::reduce(thrust::device, d_in, d_end, init, cudf::DeviceSum{});
+    thrust::reduce(thrust::device, d_in, d_end, init, DeviceSumMxcc{});
   }
 }
 
@@ -164,12 +205,12 @@ void BM_iterator(benchmark::State& state)
 }
 
 // operator+ defined for pair iterator reduction
-template <typename T>
-__device__ thrust::pair<T, bool> operator+(thrust::pair<T, bool> lhs, thrust::pair<T, bool> rhs)
-{
-  return thrust::pair<T, bool>{lhs.first * lhs.second + rhs.first * rhs.second,
-                               lhs.second + rhs.second};
-}
+// template <typename T>
+// __device__ thrust::pair<T, bool> operator+(thrust::pair<T, bool> lhs, thrust::pair<T, bool> rhs)
+// {
+//   return thrust::pair<T, bool>{lhs.first * lhs.second + rhs.first * rhs.second,
+//                                lhs.second + rhs.second};
+// }
 // -----------------------------------------------------------------------------
 template <typename T, bool has_null>
 void pair_iterator_bench_cub(cudf::column_view& col,
@@ -190,7 +231,7 @@ void pair_iterator_bench_thrust(cudf::column_view& col,
   auto d_col = cudf::column_device_view::create(col);
   auto d_in  = d_col->pair_begin<T, has_null>();
   auto d_end = d_in + col.size();
-  thrust::reduce(thrust::device, d_in, d_end, init, cudf::DeviceSum{});
+  thrust::reduce(thrust::device, d_in, d_end, init, DeviceSumMxcc{});
 }
 
 template <class TypeParam, bool cub_or_thrust>
@@ -241,6 +282,7 @@ ITER_BM_BENCHMARK_DEFINE(double_cub_iter, double, true, false);
 ITER_BM_BENCHMARK_DEFINE(double_thrust_raw, double, false, true);
 ITER_BM_BENCHMARK_DEFINE(double_thrust_iter, double, false, false);
 
+// issue-18749 build error
 #define PAIRITER_BM_BENCHMARK_DEFINE(name, type, cub_or_thrust)  \
   BENCHMARK_DEFINE_F(Iterator, name)(::benchmark::State & state) \
   {                                                              \

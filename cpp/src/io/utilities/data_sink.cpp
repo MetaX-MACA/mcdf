@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -21,7 +25,12 @@
 #include <cudf/utilities/error.hpp>
 #include <io/utilities/config_utils.hpp>
 
+#ifdef MGPU_BUILD
+//  not support kvikio on mgpu
+#include"fake_kvikio.hpp"
+#else
 #include <kvikio/file_handle.hpp>
+#endif
 #include <rmm/cuda_stream_view.hpp>
 
 namespace cudf {

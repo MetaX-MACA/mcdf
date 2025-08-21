@@ -1,11 +1,13 @@
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
 # Copyright (c) 2021-2022, NVIDIA CORPORATION.
 import math
 from typing import Any, Dict
 
 import numpy as np
-from numba import cuda
-from numba.np import numpy_support
-from numba.types import Record
+from numbax import cuda
+from numbax.np import numpy_support
+from numbax.types import Record
 
 from cudf.core.udf.api import Masked, pack_return
 from cudf.core.udf.masked_typing import MaskedType

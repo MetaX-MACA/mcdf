@@ -1,4 +1,4 @@
-# Copyright (c) 2021-2022, NVIDIA CORPORATION.
+# Copyright (c) 2021-2023, NVIDIA CORPORATION.
 
 from itertools import combinations
 
@@ -103,6 +103,7 @@ def pdf_gdf_multi():
         + ["numpy.array[%s]" % np.dtype(t).type.__name__ for t in index_dtypes]
     ),
 )
+@pytest.mark.maca_slow
 def test_series_indexing(i1, i2, i3):
     a1 = np.arange(20)
     series = cudf.Series(a1)
@@ -167,7 +168,7 @@ def test_series_iloc_defer_cudf_scalar():
         expect = 2
         assert_eq(expect, got)
 
-
+#@pytest.mark.maca_failed
 def test_series_indexing_large_size():
     n_elem = 100_000
     gsr = cudf.Series(cupy.ones(n_elem))
@@ -276,6 +277,7 @@ def test_dataframe_slicing():
 
 @pytest.mark.parametrize("step", [1, 2, 5])
 @pytest.mark.parametrize("scalar", [0, 20, 100])
+@pytest.mark.maca_slow
 def test_dataframe_loc(scalar, step):
     size = 123
     pdf = pd.DataFrame(
@@ -397,6 +399,7 @@ def test_dataframe_loc_outbound():
     assert_exceptions_equal(lambda: pdf.loc[11], lambda: df.loc[11])
 
 
+@pytest.mark.maca_slow
 def test_series_loc_numerical():
     ps = pd.Series([1, 2, 3, 4, 5], index=[5, 6, 7, 8, 9])
     gs = cudf.Series.from_pandas(ps)
@@ -415,6 +418,7 @@ def test_series_loc_numerical():
     assert_eq(ps.loc[[5, 8, 9]], gs.loc[cupy.array([5, 8, 9])])
 
 
+@pytest.mark.maca_slow
 def test_series_loc_float_index():
     ps = pd.Series([1, 2, 3, 4, 5], index=[5.43, 6.34, 7.34, 8.0, 9.1])
     gs = cudf.Series.from_pandas(ps)
@@ -431,6 +435,7 @@ def test_series_loc_float_index():
     )
 
 
+@pytest.mark.maca_slow
 def test_series_loc_string():
     ps = pd.Series(
         [1, 2, 3, 4, 5], index=["one", "two", "three", "four", "five"]
@@ -450,6 +455,7 @@ def test_series_loc_string():
     )
 
 
+@pytest.mark.maca_slow
 def test_series_loc_datetime():
     if PANDAS_GE_110:
         kwargs = {"check_freq": False}
@@ -515,6 +521,7 @@ def test_series_loc_datetime():
     )
 
 
+@pytest.mark.maca_slow
 def test_series_loc_categorical():
     ps = pd.Series(
         [1, 2, 3, 4, 5], index=pd.Categorical(["a", "b", "c", "d", "e"])
@@ -988,9 +995,6 @@ def test_series_setitem_iloc(key, value, nulls):
         pytest.param(
             0,
             0.5,
-            marks=pytest.mark.xfail(
-                reason="https://github.com/rapidsai/cudf/issues/9913"
-            ),
         ),
         ([0, 1], 0.5),
         ([0, 1], [0.5, 2.5]),
@@ -1029,6 +1033,7 @@ def test_series_setitem_datetime_coerced():
     assert_eq(psr, gsr)
 
 
+@pytest.mark.maca_slow
 def test_series_setitem_categorical():
     psr = pd.Series(["a", "b", "a", "c", "d"], dtype="category")
     gsr = cudf.from_pandas(psr)
@@ -1051,7 +1056,7 @@ def test_series_setitem_categorical():
     gsr[0:3] = "e"
     assert_eq(psr, gsr)
 
-
+@pytest.mark.maca_slow
 @pytest.mark.parametrize(
     "key, value",
     [
@@ -1217,32 +1222,26 @@ def test_out_of_bounds_indexing():
     assert_exceptions_equal(
         lambda: psr[[0, 1, 9]],
         lambda: gsr[[0, 1, 9]],
-        compare_error_message=False,
     )
     assert_exceptions_equal(
         lambda: psr[[0, 1, -4]],
         lambda: gsr[[0, 1, -4]],
-        compare_error_message=False,
     )
     assert_exceptions_equal(
         lambda: psr.__setitem__([0, 1, 9], 2),
         lambda: gsr.__setitem__([0, 1, 9], 2),
-        compare_error_message=False,
     )
     assert_exceptions_equal(
         lambda: psr.__setitem__([0, 1, -4], 2),
         lambda: gsr.__setitem__([0, 1, -4], 2),
-        compare_error_message=False,
     )
     assert_exceptions_equal(
         lambda: psr[4:6].iloc.__setitem__(-1, 2),
         lambda: gsr[4:6].iloc.__setitem__(-1, 2),
-        compare_error_message=False,
     )
     assert_exceptions_equal(
         lambda: psr[4:6].iloc.__setitem__(1, 2),
         lambda: gsr[4:6].iloc.__setitem__(1, 2),
-        compare_error_message=False,
     )
 
 
@@ -1276,7 +1275,7 @@ def test_iloc_categorical_index(index):
         slice("2001", "2002"),
         slice("2002", "2001"),
         slice(None, "2020"),
-        slice("2020", None),
+        slice("2001", None),
     ],
 )
 @pytest.mark.parametrize("is_dataframe", [True, False])
@@ -1682,10 +1681,6 @@ def test_dataframe_indexing_setitem_np_cp_array(array, is_error):
                 [(slice(None, None, None), ["a", "b"]), array],
                 {},
             ),
-            compare_error_message=False,
-            expected_error_message="shape mismatch: value array of shape "
-            "(10, 3) could not be broadcast to indexing "
-            "result of shape (10, 2)",
         )
 
 

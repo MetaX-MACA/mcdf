@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -28,7 +32,8 @@
 #include <thrust/count.h>
 #include <thrust/execution_policy.h>
 
-namespace {
+// issue-15436 valid_table_filter has a repeat defination on drop nans. same symbol in so will result in crash.
+namespace drop_nulls{
 // Returns true if the mask is true for index i in at least keep_threshold
 // columns
 struct valid_table_filter {
@@ -78,7 +83,7 @@ std::unique_ptr<table> drop_nulls(table_view const& input,
   auto keys_device_view = cudf::table_device_view::create(keys_view, stream);
 
   return cudf::detail::copy_if(
-    input, valid_table_filter{*keys_device_view, keep_threshold}, stream, mr);
+    input, drop_nulls::valid_table_filter{*keys_device_view, keep_threshold}, stream, mr);
 }
 
 }  // namespace detail

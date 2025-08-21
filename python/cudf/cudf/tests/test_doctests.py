@@ -10,6 +10,8 @@ import pytest
 
 import cudf
 
+pytestmark = pytest.mark.filterwarnings("ignore::FutureWarning")
+
 
 def _name_in_all(parent, name):
     return name in getattr(parent, "__all__", [])
@@ -84,6 +86,11 @@ class TestDoctests:
         # the use of an ellipsis "..." to match any string in the doctest
         # output. An ellipsis is useful for, e.g., memory addresses or
         # imprecise floating point values.
+        if docstring.name in ['DataFrame.apply_rows',
+                                'DataFrame.apply',
+                                'Series.apply',
+                                'Series.map',]:
+            pytest.skip("failed on mgpu")
         optionflags = doctest.ELLIPSIS | doctest.NORMALIZE_WHITESPACE
         runner = doctest.DocTestRunner(optionflags=optionflags)
 

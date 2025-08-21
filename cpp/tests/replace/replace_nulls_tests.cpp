@@ -527,7 +527,7 @@ TYPED_TEST(ReplaceNullsFixedPointTest, ReplaceColumn_Empty)
 TYPED_TEST(ReplaceNullsFixedPointTest, ReplaceScalar)
 {
   auto const scale = numeric::scale_type{0};
-  auto const sz    = std::size_t{1000};
+  auto const sz    = std::size_t{1000};// issue-17186 unroll mgpucc backend error in non 64 number.
   auto data_begin  = cudf::detail::make_counting_transform_iterator(0, [&](auto i) {
     return TypeParam{i, scale};
   });

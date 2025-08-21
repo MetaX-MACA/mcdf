@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -143,8 +147,14 @@ std::unique_ptr<table> repeat(table_view const& input_table,
   if ((input_table.num_rows() == 0) || (count == 0)) { return cudf::empty_like(input_table); }
 
   auto output_size = input_table.num_rows() * count;
+#ifdef MGPU_BUILD
+//  issue-11483 not fixed now. add __host __ temp for build
+  auto map_begin   = cudf::detail::make_counting_transform_iterator(
+    0, [count] __host__ __device__(auto i) { return i / count; });
+#else
   auto map_begin   = cudf::detail::make_counting_transform_iterator(
     0, [count] __device__(auto i) { return i / count; });
+#endif
   auto map_end = map_begin + output_size;
 
   return gather(input_table, map_begin, map_end, out_of_bounds_policy::DONT_CHECK, stream, mr);

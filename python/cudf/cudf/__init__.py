@@ -1,13 +1,15 @@
-# Copyright (c) 2018-2022, NVIDIA CORPORATION.
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
+# Copyright (c) 2018-2023, NVIDIA CORPORATION.
 
 from cudf.utils.gpu_utils import validate_setup
 
 validate_setup()
 
 import cupy
-from numba import config as numba_config, cuda
+from numbax import config as numba_config, cuda
 
-import rmm
+import rmmx
 
 from cudf import api, core, datasets, testing
 from cudf._version import get_versions
@@ -82,17 +84,25 @@ from cudf.options import describe_option, get_option, set_option
 from cudf.utils.dtypes import _NA_REP
 from cudf.utils.utils import clear_cache, set_allocator
 
-try:
-    from cubinlinker.patch import patch_numba_linker_if_needed
-except ImportError:
-    pass
-else:
-    # Patch Numba to support CUDA enhanced compatibility.
-    patch_numba_linker_if_needed()
-    del patch_numba_linker_if_needed
+# try:
+#     from cubinlinker.patch import patch_numba_linker_if_needed
+# except ImportError:
+#     pass
+# else:
+#     # Patch Numba to support CUDA enhanced compatibility.
+#     patch_numba_linker_if_needed()
+#     del patch_numba_linker_if_needed
+    # cuDF requires a stronger set of conditions than what is
+    # checked by patch_numba_linker_if_needed due to the PTX
+    # files needed for JIT Groupby Apply and string UDFs
+    #from cudf.core.udf.groupby_utils import dev_func_ptx
+    #from cudf.core.udf.utils import _setup_numba_linker
 
-cuda.set_memory_manager(rmm.RMMNumbaManager)
-cupy.cuda.set_allocator(rmm.rmm_cupy_allocator)
+    #_setup_numba_linker(dev_func_ptx)
+
+
+cuda.set_memory_manager(rmmx.RMMNumbaManager)
+cupy.cuda.set_allocator(rmmx.rmm_cupy_allocator)
 
 try:
     # Numba 0.54: Disable low occupancy warnings
@@ -103,7 +113,7 @@ except AttributeError:
 del numba_config
 
 
-rmm.register_reinitialize_hook(clear_cache)
+rmmx.register_reinitialize_hook(clear_cache)
 
 
 __version__ = get_versions()["version"]

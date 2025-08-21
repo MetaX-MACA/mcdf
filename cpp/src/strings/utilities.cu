@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -72,7 +76,8 @@ std::unique_ptr<column> create_chars_child_column(cudf::size_type total_bytes,
     data_type{type_id::INT8}, total_bytes, mask_state::UNALLOCATED, stream, mr);
 }
 
-namespace {
+// issue-15464. mgpucc internal linkage will optim this flag. need more check
+// namespace {
 // The device variables are created here to avoid using a singleton that may cause issues
 // with RMM initialize/finalize. See PR #3159 for details on this approach.
 __device__ character_flags_table_type
@@ -84,7 +89,7 @@ thread_safe_per_context_cache<character_flags_table_type> d_character_codepoint_
 thread_safe_per_context_cache<character_cases_table_type> d_character_cases_table;
 thread_safe_per_context_cache<special_case_mapping> d_special_case_mappings;
 
-}  // namespace
+// }  // namespace
 
 /**
  * @copydoc cudf::strings::detail::get_character_flags_table

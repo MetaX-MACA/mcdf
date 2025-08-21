@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -85,6 +89,7 @@ struct orcenc_state_s {
   encoder_chunk_streams stream;
   EncChunk chunk;
   uint32_t strm_pos[CI_NUM_STREAMS];
+  uint32_t place_hold_num; //  this num is no use. but keep orcenc_state_s 8 byte align. issue-19613
   uint8_t valid_buf[512];  // valid map bits
   union {
     byterle_enc_state_s byterle;
@@ -291,7 +296,12 @@ static const __device__ __constant__ uint8_t kByteLengthToRLEv2_W[9] = {
 /**
  * @brief Encode a varint value, return the number of bytes written
  */
+#ifndef issue_15361_128_BIT
+// issue-19370
 static inline __device__ uint32_t StoreVarint(uint8_t* dst, __uint128_t v)
+#else
+static inline __device__ uint32_t StoreVarint(uint8_t* dst, uint64_t v)
+#endif
 {
   uint32_t bytecnt = 0;
   for (;;) {
@@ -374,8 +384,13 @@ static __device__ uint32_t IntegerRLE(
     T v0               = (t < numvals) ? inbuf[(inpos + t) & inmask] : 0;
     T v1               = (t + 1 < numvals) ? inbuf[(inpos + t + 1) & inmask] : 0;
     T v2               = (t + 2 < numvals) ? inbuf[(inpos + t + 2) & inmask] : 0;
-    uint32_t delta_map = ballot(t + 2 < numvals && v1 - v0 == v2 - v1), maxvals = min(numvals, 512),
-             literal_run, delta_run;
+    // uint32_t delta_map = ballot(t + 2 < numvals && v1 - v0 == v2 - v1), maxvals = min(numvals, 512),
+    //          literal_run, delta_run;
+    uint64_t inter = ballot_l(t + 2 < numvals && v1 - v0 == v2 - v1);
+    uint32_t delta_map = 
+        (((t >> 5) % 2) == 0 ) ? static_cast<uint32_t>(inter & 0xFFFFFFFF) : static_cast<uint32_t>(inter >> 32);
+    uint32_t maxvals = min(numvals, 512);
+    uint32_t literal_run, delta_run;
     if (!(t & 0x1f)) s->u.intrle.delta_map[t >> 5] = delta_map;
     __syncthreads();
     if (!t) {
@@ -678,9 +693,10 @@ static __device__ void encode_null_mask(orcenc_state_s* s,
         // skip bits where pushdown mask is not set
         if (not(pd_byte & (1 << bit_idx))) continue;
         if (mask_byte & (1 << bit_idx)) {
-          set_bit(reinterpret_cast<uint32_t*>(s->valid_buf), vbuf_bit_idx(dst_offset++));
+          // issue-12493 mgpu use 64 per warp
+          set_bit(reinterpret_cast<cudf::bitmask_type*>(s->valid_buf), vbuf_bit_idx(dst_offset++));
         } else {
-          clear_bit(reinterpret_cast<uint32_t*>(s->valid_buf), vbuf_bit_idx(dst_offset++));
+          clear_bit(reinterpret_cast<cudf::bitmask_type*>(s->valid_buf), vbuf_bit_idx(dst_offset++));
         }
       }
     }
@@ -763,8 +779,14 @@ __global__ void __launch_bounds__(block_size)
 
   auto const pushdown_mask = [&]() -> cudf::bitmask_type const* {
     auto const parent_index = s->chunk.column->parent_index;
+#ifdef MGPU_BUILD
+  //  issue-12598 mccub optional value() not support device code. it need a experimental feature. mgpu will not support it.
+  if(parent_index == UINT_MAX){ return nullptr;}
+    return chunks[parent_index][0].column->pushdown_mask;
+#else
     if (!parent_index.has_value()) return nullptr;
     return chunks[parent_index.value()][0].column->pushdown_mask;
+#endif
   }();
 
   encode_null_mask<block_size>(s, pushdown_mask, temp_storage.scan_u32, t);
@@ -943,6 +965,8 @@ __global__ void __launch_bounds__(block_size)
           case DECIMAL: {
             if (is_value_valid) {
               auto const id = column.type().id();
+// issue-19370
+#ifndef issue_15361_128_BIT
               __uint128_t const zz_val =
                 id == type_id::DECIMAL32   ? zigzag(column.element<int32_t>(row))
                 : id == type_id::DECIMAL64 ? zigzag(column.element<int64_t>(row))
@@ -950,6 +974,14 @@ __global__ void __launch_bounds__(block_size)
               auto const offset =
                 (row == s->chunk.start_row) ? 0 : s->chunk.decimal_offsets[row - 1];
               StoreVarint(s->stream.data_ptrs[CI_DATA] + offset, zz_val);
+#else
+              int64_t const zz_val =
+                id == type_id::DECIMAL32   ? zigzag(column.element<int32_t>(row))
+                                           :  zigzag(column.element<int64_t>(row));
+              auto const offset =
+                (row == s->chunk.start_row) ? 0 : s->chunk.decimal_offsets[row - 1];
+              StoreVarint(s->stream.data_ptrs[CI_DATA] + offset, zz_val);
+#endif
             }
             n = s->numvals;
           } break;

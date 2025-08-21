@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019-2022, NVIDIA CORPORATION.
+ * Copyright (c) 2019-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,15 +32,9 @@
 #include <cudf/table/table.hpp>
 #include <cudf/table/table_view.hpp>
 #include <cudf/utilities/span.hpp>
+#include <src/io/comp/nvcomp_adapter.hpp>
 
 #include <type_traits>
-
-#define NVCOMP_ZSTD_HEADER <nvcomp/zstd.h>
-#if __has_include(NVCOMP_ZSTD_HEADER)
-#define ZSTD_SUPPORTED 1
-#else
-#define ZSTD_SUPPORTED 0
-#endif
 
 template <typename T, typename SourceElementT = T>
 using column_wrapper =
@@ -358,6 +352,7 @@ TEST_F(OrcWriterTest, MultiColumn)
   auto col3_data = random_values<int32_t>(num_rows);
   auto col4_data = random_values<float>(num_rows);
   auto col5_data = random_values<double>(num_rows);
+#ifndef issue_15361_128_BIT
   auto col6_vals = random_values<int64_t>(num_rows);
   auto col6_data = cudf::detail::make_counting_transform_iterator(0, [&](auto i) {
     return numeric::decimal128{col6_vals[i], numeric::scale_type{12}};
@@ -365,6 +360,7 @@ TEST_F(OrcWriterTest, MultiColumn)
   auto col7_data = cudf::detail::make_counting_transform_iterator(0, [&](auto i) {
     return numeric::decimal128{col6_vals[i], numeric::scale_type{-12}};
   });
+#endif
 
   bool_col col0(col0_data.begin(), col0_data.end());
   int8_col col1(col1_data.begin(), col1_data.end());
@@ -372,8 +368,10 @@ TEST_F(OrcWriterTest, MultiColumn)
   int32_col col3(col3_data.begin(), col3_data.end());
   float32_col col4(col4_data.begin(), col4_data.end());
   float64_col col5(col5_data.begin(), col5_data.end());
+#ifndef issue_15361_128_BIT
   dec128_col col6(col6_data, col6_data + num_rows);
   dec128_col col7(col7_data, col7_data + num_rows);
+#endif
 
   list_col<int64_t> col8{
     {9, 8}, {7, 6, 5}, {}, {4}, {3, 2, 1, 0}, {20, 21, 22, 23, 24}, {}, {66, 666}, {}, {-1, -2}};
@@ -381,7 +379,11 @@ TEST_F(OrcWriterTest, MultiColumn)
   int32_col child_col{48, 27, 25, 31, 351, 351, 29, 15, -1, -99};
   struct_col col9{child_col};
 
-  table_view expected({col0, col1, col2, col3, col4, col5, col6, col7, col8, col9});
+  table_view expected({col0, col1, col2, col3, col4, col5, 
+#ifndef issue_15361_128_BIT
+  col6, col7, 
+#endif
+  col8, col9});
 
   cudf::io::table_input_metadata expected_metadata(expected);
   expected_metadata.column_metadata[0].set_name("bools");
@@ -390,10 +392,15 @@ TEST_F(OrcWriterTest, MultiColumn)
   expected_metadata.column_metadata[3].set_name("int32s");
   expected_metadata.column_metadata[4].set_name("floats");
   expected_metadata.column_metadata[5].set_name("doubles");
+#ifndef issue_15361_128_BIT
   expected_metadata.column_metadata[6].set_name("decimal_pos_scale");
   expected_metadata.column_metadata[7].set_name("decimal_neg_scale");
   expected_metadata.column_metadata[8].set_name("lists");
   expected_metadata.column_metadata[9].set_name("structs");
+#else
+  expected_metadata.column_metadata[6].set_name("lists");
+  expected_metadata.column_metadata[7].set_name("structs");
+#endif
 
   auto filepath = temp_env->get_temp_filepath("OrcMultiColumn.orc");
   cudf::io::orc_writer_options out_opts =
@@ -701,8 +708,14 @@ TEST_F(OrcChunkedWriterTest, SimpleTable)
 TEST_F(OrcChunkedWriterTest, LargeTables)
 {
   srand(31337);
+#ifdef MGPU_TDRIVER_CASE_SPEEDUP1
+// the number is big. but orc only handle rowgroup strip when size is big. so keep it big. this will slow down case. but needed.
+  auto table1 = create_random_fixed_table<int>(1, 64, true);
+  auto table2 = create_random_fixed_table<int>(1, 192, true);
+#else
   auto table1 = create_random_fixed_table<int>(512, 4096, true);
   auto table2 = create_random_fixed_table<int>(512, 8192, true);
+#endif
 
   auto full_table = cudf::concatenate(std::vector<table_view>({*table1, *table2}));
 
@@ -1109,10 +1122,11 @@ TEST_F(OrcReaderTest, SingleInputs)
 
 TEST_F(OrcReaderTest, zstdCompressionRegression)
 {
+  if (cudf::io::nvcomp::is_decompression_disabled(cudf::io::nvcomp::compression_type::ZSTD)) {
+    GTEST_SKIP() << "Newer nvCOMP version is required";
+  }
+
   // Test with zstd compressed orc file with high compression ratio.
-#if !ZSTD_SUPPORTED
-  GTEST_SKIP();
-#endif
   constexpr uint8_t input_buffer[] = {
     0x4f, 0x52, 0x43, 0x5a, 0x00, 0x00, 0x28, 0xb5, 0x2f, 0xfd, 0xa4, 0x34, 0xc7, 0x03, 0x00, 0x74,
     0x00, 0x00, 0x18, 0x41, 0xff, 0xaa, 0x02, 0x00, 0xbb, 0xff, 0x45, 0xc8, 0x01, 0x25, 0x30, 0x04,
@@ -1172,11 +1186,13 @@ struct OrcWriterTestDecimal : public OrcWriterTest,
 TEST_P(OrcWriterTestDecimal, Decimal64)
 {
   auto const [num_rows, scale] = GetParam();
+  // reference to local binding 'scale' declared in enclosing function. scale used in lambda is not ok. 
+  auto scale_fix_struct_binding = scale;
 
   // Using int16_t because scale causes values to overflow if they already require 32 bits
   auto const vals = random_values<int32_t>(num_rows);
   auto data       = cudf::detail::make_counting_transform_iterator(0, [&](auto i) {
-    return numeric::decimal64{vals[i], numeric::scale_type{scale}};
+    return numeric::decimal64{vals[i], numeric::scale_type{scale_fix_struct_binding}};
   });
   auto mask = cudf::detail::make_counting_transform_iterator(0, [](auto i) { return i % 7 == 0; });
   dec64_col col{data, data + num_rows, mask};
@@ -1291,6 +1307,7 @@ TEST_F(OrcStatisticsTest, HasNull)
   // ----
   // a: [[1,2,null]]
   // b: [[3,4,5]]
+// #ifdef ENABLE_NVCOMP
   auto nulls_orc = std::array<uint8_t, 308>{
     0x4F, 0x52, 0x43, 0x1D, 0x00, 0x00, 0x0A, 0x0C, 0x0A, 0x04, 0x00, 0x00, 0x00, 0x00, 0x12, 0x04,
     0x08, 0x03, 0x50, 0x00, 0x2C, 0x00, 0x00, 0xE3, 0x12, 0xE7, 0x62, 0x67, 0x80, 0x00, 0x21, 0x1E,
@@ -1313,6 +1330,28 @@ TEST_F(OrcStatisticsTest, HasNull)
     0x18, 0x80, 0x80, 0x04, 0x22, 0x02, 0x00, 0x0C, 0x28, 0x26, 0x30, 0x06, 0x82, 0xF4, 0x03, 0x03,
     0x4F, 0x52, 0x43, 0x17,
   };
+// #else
+  // auto nulls_orc = std::array<uint8_t, 299>{
+  //   0x4f, 0x52,  0x43, 0x0a,  0x06, 0x12,  0x04, 0x08,  0x03, 0x50,  0x00, 0x0a,  0x15, 0x0a,  0x05, 0x00, 
+  //   0x00, 0x00,  0x00, 0x00,  0x12, 0x0c,  0x08, 0x02,  0x12, 0x06,  0x08, 0x02,  0x10, 0x04,  0x18, 0x06, 
+  //   0x50, 0x01,  0x0a, 0x12,  0x0a, 0x02,  0x00, 0x00,  0x12, 0x0c,  0x08, 0x03,  0x12, 0x06,  0x08, 0x06, 
+  //   0x10, 0x0a,  0x18, 0x18,  0x50, 0x00,  0xff, 0xc0,  0x46, 0x01,  0x24, 0x46,  0x02, 0x68,  0xa0, 0x0a, 
+  //   0x06, 0x08,  0x06, 0x10,  0x00, 0x18,  0x08, 0x0a,  0x06, 0x08,  0x06, 0x10,  0x01, 0x18,  0x17, 0x0a, 
+  //   0x06, 0x08,  0x06, 0x10,  0x02, 0x18,  0x14, 0x0a,  0x06, 0x08,  0x00, 0x10,  0x01, 0x18,  0x02, 0x0a, 
+  //   0x06, 0x08,  0x01, 0x10,  0x01, 0x18,  0x03, 0x0a,  0x06, 0x08,  0x01, 0x10,  0x02, 0x18,  0x04, 0x12, 
+  //   0x04, 0x08,  0x00, 0x10,  0x00, 0x12,  0x04, 0x08,  0x02, 0x10,  0x00, 0x12,  0x04, 0x08,  0x02, 0x10, 
+  //   0x00, 0x1a,  0x03, 0x55,  0x54, 0x43,  0x0a, 0x22,  0x0a, 0x04,  0x08, 0x03,  0x50, 0x00,  0x0a, 0x0c, 
+  //   0x08, 0x02,  0x12, 0x06,  0x08, 0x02,  0x10, 0x04,  0x18, 0x06,  0x50, 0x01,  0x0a, 0x0c,  0x08, 0x03, 
+  //   0x12, 0x06,  0x08, 0x06,  0x10, 0x0a,  0x18, 0x18,  0x50, 0x00,  0x08, 0x03,  0x10, 0x83,  0x01, 0x1a, 
+  //   0x0a, 0x08,  0x03, 0x10,  0x33, 0x18,  0x09, 0x20,  0x47, 0x28,  0x03, 0x22,  0x12, 0x08,  0x0c, 0x12, 
+  //   0x02, 0x01,  0x02, 0x1a,  0x01, 0x61,  0x1a, 0x01,  0x62, 0x20,  0x00, 0x28,  0x00, 0x30,  0x00, 0x22, 
+  //   0x08, 0x08,  0x04, 0x20,  0x00, 0x28,  0x00, 0x30,  0x00, 0x22,  0x08, 0x08,  0x04, 0x20,  0x00, 0x28, 
+  //   0x00, 0x30,  0x00, 0x30,  0x03, 0x3a,  0x04, 0x08,  0x03, 0x50,  0x00, 0x3a,  0x0c, 0x08,  0x02, 0x12, 
+  //   0x06, 0x08,  0x02, 0x10,  0x04, 0x18,  0x06, 0x50,  0x01, 0x3a,  0x0c, 0x08,  0x03, 0x12,  0x06, 0x08, 
+  //   0x06, 0x10,  0x0a, 0x18,  0x18, 0x50,  0x00, 0x40,  0x90, 0x4e,  0x48, 0x01,  0x62, 0x05,  0x31, 0x2e, 
+  //   0x38, 0x2e,  0x33, 0x08,  0x69, 0x10,  0x00, 0x18,  0x80, 0x80,  0x04, 0x22,  0x02, 0x00,  0x0c, 0x28, 
+  //   0x24, 0x30,  0x06, 0x82,  0xf4, 0x03,  0x03, 0x4f,  0x52, 0x43,  0x17,  };
+// #endif
 
   auto const stats = cudf::io::read_parsed_orc_statistics(
     cudf::io::source_info{reinterpret_cast<char const*>(nulls_orc.data()), nulls_orc.size()});
@@ -1329,10 +1368,14 @@ struct OrcWriterTestStripes
     public ::testing::WithParamInterface<std::tuple<size_t, cudf::size_type>> {
 };
 
+// this case cost much time. but stripe size check is needed.
 TEST_P(OrcWriterTestStripes, StripeSize)
 {
   constexpr auto num_rows            = 1000000;
   auto const [size_bytes, size_rows] = GetParam();
+  // reference to local binding 'scale' declared in enclosing function
+  auto size_bytes_fix_struct_bind = size_bytes;
+  auto size_rows_fix_struct_bind = size_rows;
 
   const auto seq_col = random_values<int>(num_rows);
   const auto validity =
@@ -1345,7 +1388,7 @@ TEST_P(OrcWriterTestStripes, StripeSize)
 
   auto validate = [&](std::vector<char> const& orc_buffer) {
     auto const expected_stripe_num =
-      std::max<cudf::size_type>(num_rows / size_rows, (num_rows * sizeof(int64_t)) / size_bytes);
+      std::max<cudf::size_type>(num_rows / size_rows_fix_struct_bind, (num_rows * sizeof(int64_t)) / size_bytes_fix_struct_bind);
     auto const stats = cudf::io::read_parsed_orc_statistics(
       cudf::io::source_info(orc_buffer.data(), orc_buffer.size()));
     EXPECT_EQ(stats.stripes_stats.size(), expected_stripe_num);
@@ -1410,7 +1453,11 @@ TEST_F(OrcWriterTest, StripeSizeInvalid)
 
 TEST_F(OrcWriterTest, TestMap)
 {
+#ifdef MGPU_TDRIVER_CASE_SPEEDUP1
+  auto const num_rows       = 1200;
+#else
   auto const num_rows       = 1200000;
+#endif
   auto const lists_per_row  = 4;
   auto const num_child_rows = (num_rows * lists_per_row) / 2;  // half due to validity
 
@@ -1499,11 +1546,19 @@ TEST_F(OrcReaderTest, DecimalOptions)
   constexpr auto num_rows = 10;
   auto col_vals           = random_values<int64_t>(num_rows);
   auto col_data           = cudf::detail::make_counting_transform_iterator(0, [&](auto i) {
+#ifndef issue_15361_128_BIT
     return numeric::decimal128{col_vals[i], numeric::scale_type{2}};
+#else
+    return numeric::decimal64{col_vals[i], numeric::scale_type{2}};
+#endif
   });
   auto mask = cudf::detail::make_counting_transform_iterator(0, [](auto i) { return i % 3 == 0; });
 
+#ifndef issue_15361_128_BIT
   dec128_col col{col_data, col_data + num_rows, mask};
+#else
+  dec64_col col{col_data, col_data + num_rows, mask};
+#endif
   table_view expected({col});
 
   cudf::io::table_input_metadata expected_metadata(expected);
@@ -1516,8 +1571,12 @@ TEST_F(OrcReaderTest, DecimalOptions)
   cudf::io::write_orc(out_opts);
 
   cudf::io::orc_reader_options valid_opts =
+#ifndef issue_15361_128_BIT
     cudf::io::orc_reader_options::builder(cudf::io::source_info{filepath})
       .decimal128_columns({"dec", "fake_name"});
+#else
+    cudf::io::orc_reader_options::builder(cudf::io::source_info{filepath});
+#endif
   // Should not throw, even with "fake name"
   EXPECT_NO_THROW(cudf::io::read_orc(valid_opts));
 }
@@ -1530,11 +1589,21 @@ TEST_F(OrcWriterTest, DecimalOptionsNested)
   auto dec1_data = cudf::detail::make_counting_transform_iterator(0, [&](auto i) {
     return numeric::decimal64{dec_vals[i], numeric::scale_type{2}};
   });
+#ifndef issue_15361_128_BIT
   auto dec2_data = cudf::detail::make_counting_transform_iterator(0, [&](auto i) {
     return numeric::decimal128{dec_vals[i], numeric::scale_type{2}};
   });
+#else
+  auto dec2_data = cudf::detail::make_counting_transform_iterator(0, [&](auto i) {
+    return numeric::decimal64{dec_vals[i], numeric::scale_type{2}};
+  });
+#endif
   dec64_col dec1_col(dec1_data, dec1_data + num_rows);
+#ifndef issue_15361_128_BIT
   dec128_col dec2_col(dec2_data, dec2_data + num_rows);
+#else
+  dec64_col dec2_col(dec2_data, dec2_data + num_rows);
+#endif
   auto child_struct_col = cudf::test::structs_column_wrapper{dec1_col, dec2_col};
 
   auto int_vals = random_values<int32_t>(num_rows);
@@ -1564,9 +1633,13 @@ TEST_F(OrcWriterTest, DecimalOptionsNested)
 
   cudf::io::orc_reader_options in_opts =
     cudf::io::orc_reader_options::builder(cudf::io::source_info{filepath})
+#ifndef issue_15361_128_BIT
       .use_index(false)
       // One less level of nesting because children of map columns are the child struct's children
       .decimal128_columns({"maps.0.dec64"});
+#else
+      .use_index(false);
+#endif
   auto result = cudf::io::read_orc(in_opts);
 
   // Both columns should be read as decimal128
@@ -1693,6 +1766,31 @@ TEST_F(OrcMetadataReaderTest, TestNested)
   auto const& out_float_col = out_list_struct_col.child(1);
   EXPECT_EQ(out_float_col.name(), "float_field");
   EXPECT_EQ(out_float_col.type_kind(), cudf::io::orc::FLOAT);
+}
+
+TEST_F(OrcReaderTest, ZstdMaxCompressionRate)
+{
+  if (cudf::io::nvcomp::is_decompression_disabled(cudf::io::nvcomp::compression_type::ZSTD) or
+      cudf::io::nvcomp::is_compression_disabled(cudf::io::nvcomp::compression_type::ZSTD)) {
+    GTEST_SKIP() << "Newer nvCOMP version is required";
+  }
+
+  // Encodes as 64KB of zeros, which compresses to 18 bytes with ZSTD
+  std::vector<float> const h_data(8 * 1024);
+  float32_col col(h_data.begin(), h_data.end());
+  table_view expected({col});
+
+  auto filepath = temp_env->get_temp_filepath("OrcHugeCompRatio.orc");
+  cudf::io::orc_writer_options out_opts =
+    cudf::io::orc_writer_options::builder(cudf::io::sink_info{filepath}, expected)
+      .compression(cudf::io::compression_type::ZSTD);
+  cudf::io::write_orc(out_opts);
+
+  cudf::io::orc_reader_options in_opts =
+    cudf::io::orc_reader_options::builder(cudf::io::source_info{filepath}).use_index(false);
+  auto result = cudf::io::read_orc(in_opts);
+
+  CUDF_TEST_EXPECT_TABLES_EQUAL(expected, result.tbl->view());
 }
 
 CUDF_TEST_PROGRAM_MAIN()

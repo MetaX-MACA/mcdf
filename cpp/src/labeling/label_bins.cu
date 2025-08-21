@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -74,7 +78,12 @@ struct bin_finder {
   {
   }
 
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ size_type operator()(thrust::pair<T, bool> input_value) const
+#else
   __device__ size_type operator()(thrust::pair<T, bool> input_value) const
+#endif
   {
     // Immediately return sentinel for null inputs.
     if (!input_value.second) return NULL_VALUE;

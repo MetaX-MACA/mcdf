@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.  All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -211,7 +215,8 @@ class reprog_device {
    * @param group_id The specific group to return its matching position values.
    * @return If valid, returns the character position of the matched group in the given string,
    */
-  __device__ inline match_result extract(int32_t const thread_idx,
+   //  issue-12598 mccub optional value() not support device code. it need a experimental feature. mgpu will not support it.
+  __device__ inline match_pair extract(int32_t const thread_idx,
                                          string_view const d_str,
                                          cudf::size_type begin,
                                          cudf::size_type end,

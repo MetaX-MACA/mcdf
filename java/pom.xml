@@ -19,16 +19,16 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>ai.rapids</groupId>
+    <groupId>ai.mxmap</groupId>
     <artifactId>cudf</artifactId>
-    <version>23.02.0-SNAPSHOT</version>
+    <version>23.02.0</version>
 
     <name>cudfjni</name>
     <description>
         This project provides java bindings for cudf, to be able to process large amounts of data on a GPU.
         This is still a work in progress so some APIs may change until the 1.0 release.
     </description>
-    <url>http://ai.rapids</url>
+    <url>http://ai.mxmap</url>
 
     <licenses>
         <license>
@@ -38,68 +38,6 @@
             <comments>A business-friendly OSS license</comments>
         </license>
     </licenses>
-    <scm>
-        <connection>scm:git:https://github.com/rapidsai/cudf.git</connection>
-        <developerConnection>scm:git:git@github.com:rapidsai/cudf.git</developerConnection>
-        <tag>HEAD</tag>
-        <url>https://github.com/rapidsai/cudf</url>
-    </scm>
-    <developers>
-        <developer>
-            <id>revans2</id>
-            <name>Robert Evans</name>
-            <email>bobby@apache.org</email>
-            <roles>
-                <role>Committer</role>
-            </roles>
-            <timezone>-6</timezone>
-        </developer>
-        <developer>
-            <id>jlowe</id>
-            <name>Jason Lowe</name>
-            <email>jlowe@nvidia.com</email>
-            <roles>
-                <role>Committer</role>
-            </roles>
-            <timezone>-6</timezone>
-        </developer>
-        <developer>
-            <id>abellina</id>
-            <name>Alessandro Bellina</name>
-            <email>abellina@nvidia.com</email>
-            <roles>
-                <role>Committer</role>
-            </roles>
-            <timezone>-6</timezone>
-        </developer>
-        <developer>
-            <id>tgraves</id>
-            <name>Thomas Graves</name>
-            <email>tgraves@nvidia.com</email>
-            <roles>
-                <role>Committer</role>
-            </roles>
-            <timezone>-6</timezone>
-        </developer>
-        <developer>
-            <id>rjafri</id>
-            <name>Raza Jafri</name>
-            <email>rjafri@nvidia.com</email>
-            <roles>
-                <role>Committer</role>
-            </roles>
-            <timezone>-8</timezone>
-        </developer>
-        <developer>
-            <id>nartal</id>
-            <name>Niranjan Artal</name>
-            <email>nartal@nvidia.com</email>
-            <roles>
-                <role>Committer</role>
-            </roles>
-            <timezone>-8</timezone>
-        </developer>
-    </developers>
 
     <dependencies>
         <dependency>
@@ -157,17 +95,18 @@
         <maven.compiler.source>1.8</maven.compiler.source>
         <maven.compiler.target>1.8</maven.compiler.target>
         <junit.version>5.4.2</junit.version>
-        <ai.rapids.refcount.debug>false</ai.rapids.refcount.debug>
-        <ai.rapids.cudf.nvtx.enabled>false</ai.rapids.cudf.nvtx.enabled>
+        <ai.mxmap.refcount.debug>false</ai.mxmap.refcount.debug>
+        <ai.mxmap.cudf.nvtx.enabled>false</ai.mxmap.cudf.nvtx.enabled>
         <native.build.path>${basedir}/target/cmake-build</native.build.path>
         <skipNativeCopy>false</skipNativeCopy>
         <cxx.flags/>
         <CMAKE_EXPORT_COMPILE_COMMANDS>OFF</CMAKE_EXPORT_COMPILE_COMMANDS>
         <CUDA_STATIC_RUNTIME>OFF</CUDA_STATIC_RUNTIME>
+        <CMAKE_BUILD_TYPE>Release</CMAKE_BUILD_TYPE>
         <CUDF_USE_PER_THREAD_DEFAULT_STREAM>OFF</CUDF_USE_PER_THREAD_DEFAULT_STREAM>
         <USE_GDS>OFF</USE_GDS>
         <GPU_ARCHS>ALL</GPU_ARCHS>
-        <CUDF_JNI_LIBCUDF_STATIC>OFF</CUDF_JNI_LIBCUDF_STATIC>
+        <CUDF_JNI_LIBCUDF_STATIC>ON</CUDF_JNI_LIBCUDF_STATIC>
         <native.build.path>${project.build.directory}/cmake-build</native.build.path>
         <slf4j.version>1.7.30</slf4j.version>
         <arrow.version>0.15.1</arrow.version>
@@ -452,11 +391,16 @@
                                     <arg value="-DCUDF_USE_PER_THREAD_DEFAULT_STREAM=${CUDF_USE_PER_THREAD_DEFAULT_STREAM}" />
                                     <arg value="-DUSE_GDS=${USE_GDS}" />
                                     <arg value="-DCMAKE_CXX_FLAGS=${cxx.flags}"/>
+                                    <arg value="-D_CMAKE_CUDA_WHOLE_FLAG=ON"/>
+                                    <arg value="-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}"/>
                                     <arg value="-DCMAKE_EXPORT_COMPILE_COMMANDS=${CMAKE_EXPORT_COMPILE_COMMANDS}"/>
                                     <arg value="-DCUDF_CPP_BUILD_DIR=${CUDF_CPP_BUILD_DIR}"/>
                                     <arg value="-DGPU_ARCHS=${GPU_ARCHS}"/>
                                     <arg value="-DCUDF_JNI_LIBCUDF_STATIC=${CUDF_JNI_LIBCUDF_STATIC}"/>
-                                    <arg value="-DBUILD_SHARED_LIBS=ON"/>
+                                    <arg value="-DCUDF_JNI_ENABLE_PROFILING=${CUDF_JNI_ENABLE_PROFILING}"/>
+                                    <arg value="-DBUILD_SHARED_LIBS=${CUDF_JNI_LIBCUDF_STATIC}"/>
+                                    <env key="CC" value="${env.MACA_PATH}/tools/cu-bridge/bin/cucc" />
+                                    <env key="CCACHE_DISABLE" value="1" />
                                 </exec>
                                 <exec dir="${native.build.path}"
                                       failonerror="true"
@@ -465,6 +409,8 @@
                                     <arg value="."/>
                                     <arg value="--parallel"/>
                                     <arg value="${parallel.level}"/>
+                                    <arg value="-v"/>
+                                    <env key="CCACHE_DISABLE" value="1" />
                                 </exec>
                                 <mkdir dir="${project.build.directory}/extra-resources"/>
                                 <exec executable="bash"
@@ -506,10 +452,10 @@
                                 }
 
                                 def nvccout = new StringBuffer(), nvccerr = new StringBuffer()
-                                def nvccproc = 'nvcc --version'.execute()
+                                def nvccproc = '${env.MACA_PATH}/tools/cu-bridge/bin/cucc --version'.execute()
                                 nvccproc.consumeProcessOutput(nvccout, nvccerr)
                                 nvccproc.waitForOrKill(10000)
-                                def cudaPattern = ~/Cuda compilation tools, release ([0-9]+)/
+                                def cudaPattern = ~/version ([0-9]+)/
                                 def cm = cudaPattern.matcher(nvccout)
                                 if (cm.find()) {
                                     def classifier = 'cuda' + cm.group(1)
@@ -527,7 +473,7 @@
                 <artifactId>maven-jar-plugin</artifactId>
                 <configuration>
                     <!--Set by groovy script-->
-                    <classifier>${cuda.classifier}</classifier>
+                    <!-- <classifier>${cuda.classifier}</classifier> -->
                 </configuration>
                 <executions>
                     <execution>
@@ -548,8 +494,8 @@
                     <trimStackTrace>false</trimStackTrace>
                     <redirectTestOutputToFile>true</redirectTestOutputToFile>
                     <systemPropertyVariables>
-                        <ai.rapids.refcount.debug>${ai.rapids.refcount.debug}</ai.rapids.refcount.debug>
-                        <ai.rapids.cudf.nvtx.enabled>${ai.rapids.cudf.nvtx.enabled}</ai.rapids.cudf.nvtx.enabled>
+                        <ai.mxmap.refcount.debug>${ai.mxmap.refcount.debug}</ai.mxmap.refcount.debug>
+                        <ai.mxmap.cudf.nvtx.enabled>${ai.mxmap.cudf.nvtx.enabled}</ai.mxmap.cudf.nvtx.enabled>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>
@@ -584,6 +530,14 @@
                                         <include>libcudf.so</include>
                                     </includes>
                                 </resource>
+                                <resource>
+                                    <!--Set by groovy script-->
+                                    <directory>${native.cudf.path}</directory>
+                                    <includes>
+                                        <include>libcudf.so</include>
+                                    </includes>
+                                </resource>
+
                             </resources>
                         </configuration>
                     </execution>

@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -22,7 +26,6 @@
 #include <cudf/io/orc_types.hpp>
 #include <cudf/utilities/error.hpp>
 #include <io/comp/io_uncomp.hpp>
-
 #include <thrust/optional.h>
 
 #include <algorithm>
@@ -225,7 +228,12 @@ class ProtobufReader {
 
  private:
   template <int index>
+#ifdef MGPU_BUILD
+// 'FunctionSwitchImpl' defined as a struct template here but previously declared as a class template; this is valid, but may result in linker errors under the Microsoft C++ ABI [-Werror,-Wmismatched-tags
+  friend struct FunctionSwitchImpl;
+#else
   friend class FunctionSwitchImpl;
+#endif
 
   void skip_bytes(size_t bytecnt)
   {
@@ -604,7 +612,8 @@ struct orc_column_meta {
  * @brief Stores column's validity map and null count
  */
 struct column_validity_info {
-  uint32_t* valid_map_base;
+// issue-12493 mgpu use 64 per warp
+  cudf::bitmask_type* valid_map_base;
   uint32_t null_count;
 };
 
@@ -703,11 +712,12 @@ class metadata {
  * @brief `column_device_view` and additional, ORC specific, information on the column.
  */
 struct orc_column_device_view : public column_device_view {
-  __device__ orc_column_device_view(column_device_view col, thrust::optional<uint32_t> parent_idx)
+  __device__ orc_column_device_view(column_device_view col,uint32_t parent_idx)
     : column_device_view{col}, parent_index{parent_idx}
   {
   }
-  thrust::optional<uint32_t> parent_index;
+  //  issue-12598 mccub optional value() not support device code. it need a experimental feature. mgpu will not support it.
+  uint32_t parent_index{UINT_MAX};
   bitmask_type const* pushdown_mask = nullptr;
 };
 

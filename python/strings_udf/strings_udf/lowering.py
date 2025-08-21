@@ -1,14 +1,16 @@
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
 # Copyright (c) 2022, NVIDIA CORPORATION.
 
 import operator
 from functools import partial
 
-from numba import cuda, types
-from numba.core import cgutils
-from numba.core.datamodel import default_manager
-from numba.core.typing import signature as nb_signature
-from numba.cuda.cudadrv import nvvm
-from numba.cuda.cudaimpl import (
+from numbax import cuda, types
+from numbax.core import cgutils
+from numbax.core.datamodel import default_manager
+from numbax.core.typing import signature as nb_signature
+from numbax.cuda.cudadrv import nvvm
+from numbax.cuda.cudaimpl import (
     lower as cuda_lower,
     registry as cuda_lowering_registry,
 )
@@ -19,10 +21,6 @@ from strings_udf._lib.tables import (
     get_special_case_mapping_table_ptr,
 )
 from strings_udf._typing import size_type, string_view, udf_string
-
-character_flags_table_ptr = get_character_flags_table_ptr()
-character_cases_table_ptr = get_character_cases_table_ptr()
-special_case_mapping_table_ptr = get_special_case_mapping_table_ptr()
 
 _STR_VIEW_PTR = types.CPointer(string_view)
 _UDF_STRING_PTR = types.CPointer(udf_string)
@@ -392,7 +390,7 @@ def create_unary_identifier_func(id_func):
             # must be resolved at runtime after context initialization,
             # therefore cannot be a global variable
             tbl_ptr = context.get_constant(
-                types.uintp, character_flags_table_ptr
+                types.uintp, get_character_flags_table_ptr()
             )
             result = context.compile_internal(
                 builder,
@@ -425,13 +423,13 @@ def create_upper_or_lower(id_func):
             # must be resolved at runtime after context initialization,
             # therefore cannot be a global variable
             flags_tbl_ptr = context.get_constant(
-                types.uintp, character_flags_table_ptr
+                types.uintp, get_character_flags_table_ptr()
             )
             cases_tbl_ptr = context.get_constant(
-                types.uintp, character_cases_table_ptr
+                types.uintp, get_character_cases_table_ptr()
             )
             special_tbl_ptr = context.get_constant(
-                types.uintp, special_case_mapping_table_ptr
+                types.uintp, get_special_case_mapping_table_ptr()
             )
             udf_str_ptr = builder.alloca(
                 default_manager[udf_string].get_value_type()

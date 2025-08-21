@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2021-2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2021-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -77,8 +81,9 @@ std::unique_ptr<column> create_collect_offsets(size_type input_size,
                     });
 
   // Convert `sizes` to an offsets column, via inclusive_scan():
-  return strings::detail::make_offsets_child_column(
-    sizes->view().begin<size_type>(), sizes->view().end<size_type>(), stream, mr);
+  auto offsets_column = std::get<0>(cudf::detail::make_offsets_child_column(
+    sizes->view().begin<size_type>(), sizes->view().end<size_type>(), stream, mr));
+  return offsets_column;
 }
 
 /**
@@ -168,12 +173,22 @@ std::unique_ptr<column> rolling_collect_list(column_view const& input,
   // column boundaries.
   // `grouped_rolling_window()` and `time_range_based_grouped_rolling_window() do.
   auto preceding_begin = thrust::make_transform_iterator(
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+    thrust::make_counting_iterator<size_type>(0), [preceding_begin_raw] __host__ __device__(auto i) {
+#else
     thrust::make_counting_iterator<size_type>(0), [preceding_begin_raw] __device__(auto i) {
+#endif
       return thrust::min(preceding_begin_raw[i], i + 1);
     });
   auto following_begin =
     thrust::make_transform_iterator(thrust::make_counting_iterator<size_type>(0),
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+                                    [following_begin_raw, size = input.size()]  __host__ __device__(auto i) {
+#else
                                     [following_begin_raw, size = input.size()] __device__(auto i) {
+#endif
                                       return thrust::min(following_begin_raw[i], size - i - 1);
                                     });
 

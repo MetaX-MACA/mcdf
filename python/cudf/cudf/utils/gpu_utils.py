@@ -1,3 +1,5 @@
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
 # Copyright (c) 2020-2022, NVIDIA CORPORATION.
 
 
@@ -15,9 +17,9 @@ def validate_setup():
 
     import warnings
 
-    from cuda.cudart import cudaDeviceAttr, cudaError_t
+    from rmmx._cuda.runtime import cudaDeviceAttr, Error_t
 
-    from rmm._cuda.gpu import (
+    from rmmx._cuda.gpu import (
         CUDARuntimeError,
         deviceGetName,
         driverGetVersion,
@@ -29,23 +31,23 @@ def validate_setup():
     from cudf.errors import UnsupportedCUDAError
 
     notify_caller_errors = {
-        cudaError_t.cudaErrorInitializationError,
-        cudaError_t.cudaErrorInsufficientDriver,
-        cudaError_t.cudaErrorInvalidDeviceFunction,
-        cudaError_t.cudaErrorInvalidDevice,
-        cudaError_t.cudaErrorStartupFailure,
-        cudaError_t.cudaErrorInvalidKernelImage,
-        cudaError_t.cudaErrorAlreadyAcquired,
-        cudaError_t.cudaErrorOperatingSystem,
-        cudaError_t.cudaErrorNotPermitted,
-        cudaError_t.cudaErrorNotSupported,
-        cudaError_t.cudaErrorSystemNotReady,
-        cudaError_t.cudaErrorSystemDriverMismatch,
-        cudaError_t.cudaErrorCompatNotSupportedOnDevice,
-        cudaError_t.cudaErrorDeviceUninitialized,
-        cudaError_t.cudaErrorTimeout,
-        cudaError_t.cudaErrorUnknown,
-        cudaError_t.cudaErrorApiFailureBase,
+        Error_t.cudaErrorInitializationError,
+        Error_t.cudaErrorInsufficientDriver,
+        Error_t.cudaErrorInvalidDeviceFunction,
+        Error_t.cudaErrorInvalidDevice,
+        Error_t.cudaErrorStartupFailure,
+        Error_t.cudaErrorInvalidKernelImage,
+        Error_t.cudaErrorAlreadyAcquired,
+        Error_t.cudaErrorOperatingSystem,
+        Error_t.cudaErrorNotPermitted,
+        Error_t.cudaErrorNotSupported,
+        Error_t.cudaErrorSystemNotReady,
+        Error_t.cudaErrorSystemDriverMismatch,
+        Error_t.cudaErrorCompatNotSupportedOnDevice,
+        Error_t.cudaErrorDeviceUninitialized,
+        Error_t.cudaErrorTimeout,
+        Error_t.cudaErrorUnknown,
+        Error_t.cudaErrorApiFailureBase,
     }
 
     try:
@@ -86,15 +88,14 @@ def validate_setup():
                 cudaDeviceAttr.cudaDevAttrComputeCapabilityMinor, 0
             )
             warnings.warn(
-                "A GPU with NVIDIA Pascal™ (Compute Capability 6.0) "
-                "or newer architecture is required.\n"
                 f"Detected GPU 0: {device_name}\n"
                 f"Detected Compute Capability: {major_version}.{minor_version}"
             )
 
         cuda_runtime_version = runtimeGetVersion()
 
-        if cuda_runtime_version < 11000:
+        # if cuda_runtime_version < 11000:
+        if cuda_runtime_version < 2000:
             # Require CUDA Runtime version 11.0 or greater.
             major_version = cuda_runtime_version // 1000
             minor_version = (cuda_runtime_version % 1000) // 10

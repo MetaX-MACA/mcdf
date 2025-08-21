@@ -72,7 +72,7 @@ def test_index_accessor(gidx):
     for i in range(1, 10):
         assert_eq(gidx.odd[i], pidx.odd[i])
 
-
+@pytest.mark.maca_slow
 @pytest.mark.parametrize("gs", [gd.Series(list(range(1, 50)))])
 def test_series_accessor(gs):
     ps = gs.to_pandas()

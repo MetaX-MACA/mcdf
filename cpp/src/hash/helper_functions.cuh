@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2017-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -97,7 +101,12 @@ __forceinline__ __device__ void store_pair_vectorized(pair_type* __restrict__ co
       uint4 vec_val;
       pair_type pair_val;
     };
+#ifdef MGPU_BUILD
+    pair_type2vec_type converter{};
+    converter.vec_val = {0, 0, 0, 0};
+#else
     pair_type2vec_type converter   = {0, 0, 0, 0};
+#endif
     converter.pair_val             = val;
     *reinterpret_cast<uint4*>(ptr) = converter.vec_val;
   } else if (sizeof(uint2) == sizeof(pair_type)) {
@@ -105,7 +114,12 @@ __forceinline__ __device__ void store_pair_vectorized(pair_type* __restrict__ co
       uint2 vec_val;
       pair_type pair_val;
     };
+#ifdef MGPU_BUILD
+    pair_type2vec_type converter{};
+    converter.vec_val = {0, 0};
+#else
     pair_type2vec_type converter   = {0, 0};
+#endif
     converter.pair_val             = val;
     *reinterpret_cast<uint2*>(ptr) = converter.vec_val;
   } else if (sizeof(int) == sizeof(pair_type)) {

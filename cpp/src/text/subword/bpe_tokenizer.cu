@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2022-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -481,7 +485,11 @@ std::unique_ptr<cudf::column> space_offsets(cudf::strings_column_view const& inp
  */
 struct list_offsets_fn {
   cudf::column_device_view const d_strings;
+#ifdef issue_12127
+  __host__ __device__ cudf::size_type operator()(cudf::size_type idx)
+#else
   __device__ cudf::size_type operator()(cudf::size_type idx)
+#endif
   {
     if (d_strings.is_null(idx)) return 0;
     auto const d_str = d_strings.element<cudf::string_view>(idx);
@@ -531,8 +539,9 @@ std::unique_ptr<cudf::column> byte_pair_encoding(cudf::strings_column_view const
   auto const list_offsets = [d_strings = *d_strings, stream] {
     auto offsets_itr = thrust::make_transform_iterator(
       thrust::make_counting_iterator<cudf::size_type>(0), list_offsets_fn{d_strings});
-    return cudf::strings::detail::make_offsets_child_column(
-      offsets_itr, offsets_itr + d_strings.size(), stream, rmm::mr::get_current_device_resource());
+    auto offsets_column = std::get<0>(cudf::detail::make_offsets_child_column(
+      offsets_itr, offsets_itr + d_strings.size(), stream, rmm::mr::get_current_device_resource()));
+    return offsets_column;
   }();
 
   // build a list column_view using the BPE output and the list_offsets

@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -35,7 +39,11 @@ namespace {
 struct string_view_to_pair {
   string_view null_placeholder;
   string_view_to_pair(string_view n) : null_placeholder(n) {}
+#ifdef issue_12127
+  __host__ __device__ thrust::pair<const char*, size_type> operator()(const string_view& i)
+#else
   __device__ thrust::pair<const char*, size_type> operator()(const string_view& i)
+#endif
   {
     return (i.data() == null_placeholder.data())
              ? thrust::pair<const char*, size_type>{nullptr, 0}

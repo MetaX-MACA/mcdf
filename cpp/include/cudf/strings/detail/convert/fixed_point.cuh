@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -49,7 +53,12 @@ __device__ inline thrust::pair<UnsignedDecimalType, int32_t> parse_integer(
   constexpr UnsignedDecimalType decimal_max =
     (std::numeric_limits<UnsignedDecimalType>::max() - 9L) / 10L;
 
+#ifndef issue_15361_128_BIT
+// issue-19370
   __uint128_t value  = 0;  // for checking overflow
+#else
+  uint64_t value  = 0;  // for checking overflow
+#endif
   int32_t exp_offset = 0;
   bool decimal_found = false;
 
@@ -88,8 +97,9 @@ __device__ inline thrust::pair<UnsignedDecimalType, int32_t> parse_integer(
  * @param[in] end End of characters to parse
  * @return Integer value of the exponent
  */
+//  issue-12598 mccub optional value() not support device code. it need a experimental feature. mgpu will not support it.
 template <bool check_only = false>
-__device__ thrust::optional<int32_t> parse_exponent(char const* iter, char const* iter_end)
+__device__ int32_t parse_exponent(char const* iter, char const* iter_end,bool & has_value)
 {
   constexpr uint32_t exponent_max = static_cast<uint32_t>(std::numeric_limits<int32_t>::max());
 
@@ -106,12 +116,18 @@ __device__ thrust::optional<int32_t> parse_exponent(char const* iter, char const
   while (iter < iter_end) {
     auto const ch = *iter++;
     if (ch < '0' || ch > '9') {
-      if (check_only) { return thrust::nullopt; }
+      if (check_only) {
+        has_value = false;
+        return -1; 
+      }
       break;
     }
 
     uint32_t exp_check = static_cast<uint32_t>(exp_ten * 10) + static_cast<uint32_t>(ch - '0');
-    if (check_only && (exp_check > exponent_max)) { return thrust::nullopt; }  // check overflow
+    if (check_only && (exp_check > exponent_max)) { 
+      has_value = false;
+      return -1; 
+    }  // check overflow
     exp_ten = static_cast<int32_t>(exp_check);
   }
 
@@ -146,9 +162,10 @@ __device__ DecimalType parse_decimal(char const* iter, char const* iter_end, int
 
   // check for exponent
   int32_t exp_ten = 0;
+  bool has_value = true;
   if ((iter < iter_end) && (*iter == 'e' || *iter == 'E')) {
     ++iter;
-    if (iter < iter_end) { exp_ten = parse_exponent<false>(iter, iter_end).value(); }
+    if (iter < iter_end) { exp_ten = parse_exponent<false>(iter, iter_end,has_value); }
   }
   exp_ten += exp_offset;
 

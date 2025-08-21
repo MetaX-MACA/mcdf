@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -185,6 +189,10 @@ class rolling_aggregation : public virtual aggregation {
 
  protected:
   rolling_aggregation() {}
+#ifdef MGPU_BUILD
+  //  issue-12032 mgpucc add a construct function check from clang. so don't remove in this condition.
+  rolling_aggregation(aggregation::Kind k):aggregation(k) {}
+#endif
   /// constructor inherited from cudf::aggregation
   using aggregation::aggregation;
 };

@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2019-2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2019-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -119,6 +123,9 @@ template <typename Source,
           bool source_has_nulls,
           typename Enable = void>
 struct update_target_element {
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__ 
+    #endif 
   __device__ void operator()(mutable_column_device_view target,
                              size_type target_index,
                              column_device_view source,
@@ -136,6 +143,9 @@ struct update_target_element<
   source_has_nulls,
   std::enable_if_t<is_fixed_width<Source>() && cudf::has_atomic_support<Source>() &&
                    !is_fixed_point<Source>()>> {
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__ 
+    #endif 
   __device__ void operator()(mutable_column_device_view target,
                              size_type target_index,
                              column_device_view source,
@@ -159,6 +169,9 @@ struct update_target_element<
   source_has_nulls,
   std::enable_if_t<is_fixed_point<Source>() &&
                    cudf::has_atomic_support<device_storage_type_t<Source>>()>> {
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__ 
+    #endif 
   __device__ void operator()(mutable_column_device_view target,
                              size_type target_index,
                              column_device_view source,
@@ -185,6 +198,9 @@ struct update_target_element<
   source_has_nulls,
   std::enable_if_t<is_fixed_width<Source>() && cudf::has_atomic_support<Source>() &&
                    !is_fixed_point<Source>()>> {
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__ 
+    #endif 
   __device__ void operator()(mutable_column_device_view target,
                              size_type target_index,
                              column_device_view source,
@@ -208,6 +224,9 @@ struct update_target_element<
   source_has_nulls,
   std::enable_if_t<is_fixed_point<Source>() &&
                    cudf::has_atomic_support<device_storage_type_t<Source>>()>> {
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__ 
+    #endif 
   __device__ void operator()(mutable_column_device_view target,
                              size_type target_index,
                              column_device_view source,
@@ -232,8 +251,11 @@ struct update_target_element<
   aggregation::SUM,
   target_has_nulls,
   source_has_nulls,
-  std::enable_if_t<is_fixed_width<Source>() && cudf::has_atomic_support<Source>() &&
-                   !is_fixed_point<Source>()>> {
+  std::enable_if_t<cudf::is_fixed_width<Source>() && cudf::has_atomic_support<Source>() &&
+                   !cudf::is_fixed_point<Source>() && !cudf::is_timestamp<Source>()>> {
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__ 
+    #endif 
   __device__ void operator()(mutable_column_device_view target,
                              size_type target_index,
                              column_device_view source,
@@ -257,6 +279,9 @@ struct update_target_element<
   source_has_nulls,
   std::enable_if_t<is_fixed_point<Source>() &&
                    cudf::has_atomic_support<device_storage_type_t<Source>>()>> {
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__ 
+    #endif 
   __device__ void operator()(mutable_column_device_view target,
                              size_type target_index,
                              column_device_view source,
@@ -329,6 +354,9 @@ struct update_target_element<
   source_has_nulls,
   std::enable_if_t<not(k == aggregation::ARGMIN or k == aggregation::ARGMAX or
                        k == aggregation::COUNT_VALID or k == aggregation::COUNT_ALL)>> {
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__ 
+    #endif 
   __device__ void operator()(mutable_column_device_view target,
                              size_type target_index,
                              column_device_view source,
@@ -359,6 +387,9 @@ struct update_target_element<Source,
                              target_has_nulls,
                              source_has_nulls,
                              std::enable_if_t<is_product_supported<Source>()>> {
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__ 
+    #endif 
   __device__ void operator()(mutable_column_device_view target,
                              size_type target_index,
                              column_device_view source,
@@ -379,6 +410,9 @@ struct update_target_element<Source,
                              target_has_nulls,
                              source_has_nulls,
                              std::enable_if_t<is_product_supported<Source>()>> {
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__ 
+    #endif 
   __device__ void operator()(mutable_column_device_view target,
                              size_type target_index,
                              column_device_view source,
@@ -400,6 +434,9 @@ struct update_target_element<
   target_has_nulls,
   source_has_nulls,
   std::enable_if_t<is_valid_aggregation<Source, aggregation::COUNT_VALID>()>> {
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__ 
+    #endif 
   __device__ void operator()(mutable_column_device_view target,
                              size_type target_index,
                              column_device_view source,
@@ -421,6 +458,9 @@ struct update_target_element<
   target_has_nulls,
   source_has_nulls,
   std::enable_if_t<is_valid_aggregation<Source, aggregation::COUNT_ALL>()>> {
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__ 
+    #endif 
   __device__ void operator()(mutable_column_device_view target,
                              size_type target_index,
                              column_device_view source,
@@ -441,6 +481,9 @@ struct update_target_element<
   source_has_nulls,
   std::enable_if_t<is_valid_aggregation<Source, aggregation::ARGMAX>() and
                    cudf::is_relationally_comparable<Source, Source>()>> {
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__ 
+    #endif 
   __device__ void operator()(mutable_column_device_view target,
                              size_type target_index,
                              column_device_view source,
@@ -468,6 +511,9 @@ struct update_target_element<
   source_has_nulls,
   std::enable_if_t<is_valid_aggregation<Source, aggregation::ARGMIN>() and
                    cudf::is_relationally_comparable<Source, Source>()>> {
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__ 
+    #endif 
   __device__ void operator()(mutable_column_device_view target,
                              size_type target_index,
                              column_device_view source,
@@ -498,6 +544,9 @@ struct update_target_element<
 template <bool target_has_nulls = true, bool source_has_nulls = true>
 struct elementwise_aggregator {
   template <typename Source, aggregation::Kind k>
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__ 
+    #endif 
   __device__ void operator()(mutable_column_device_view target,
                              size_type target_index,
                              column_device_view source,
@@ -553,6 +602,7 @@ struct elementwise_aggregator {
  * `aggregation::Kind` values.
  */
 template <bool target_has_nulls = true, bool source_has_nulls = true>
+// seems no usage.__forceinline__
 __device__ inline void aggregate_row(mutable_table_device_view target,
                                      size_type target_index,
                                      table_device_view source,

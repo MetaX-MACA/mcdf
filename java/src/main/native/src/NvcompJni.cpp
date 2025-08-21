@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -13,6 +17,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+#if 0
 #include <nvcomp.h>
 
 #include <nvcomp/lz4.h>
@@ -23,8 +29,8 @@
 
 namespace {
 
-constexpr char const *NVCOMP_ERROR_CLASS = "ai/rapids/cudf/nvcomp/NvcompException";
-constexpr char const *NVCOMP_CUDA_ERROR_CLASS = "ai/rapids/cudf/nvcomp/NvcompCudaException";
+constexpr char const *NVCOMP_ERROR_CLASS = "ai/mxmap/cudf/nvcomp/NvcompException";
+constexpr char const *NVCOMP_CUDA_ERROR_CLASS = "ai/mxmap/cudf/nvcomp/NvcompCudaException";
 constexpr char const *ILLEGAL_ARG_CLASS = "java/lang/IllegalArgumentException";
 constexpr char const *UNSUPPORTED_CLASS = "java/lang/UnsupportedOperationException";
 
@@ -56,7 +62,7 @@ void check_nvcomp_status(JNIEnv *env, nvcompStatus_t status) {
 
 extern "C" {
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_nvcomp_NvcompJni_batchedLZ4CompressGetTempSize(
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_nvcomp_NvcompJni_batchedLZ4CompressGetTempSize(
     JNIEnv *env, jclass, jlong j_batch_size, jlong j_max_chunk_size) {
   try {
     cudf::jni::auto_set_device(env);
@@ -72,7 +78,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_nvcomp_NvcompJni_batchedLZ4CompressG
 }
 
 JNIEXPORT jlong JNICALL
-Java_ai_rapids_cudf_nvcomp_NvcompJni_batchedLZ4CompressGetMaxOutputChunkSize(
+Java_ai_mxmap_cudf_nvcomp_NvcompJni_batchedLZ4CompressGetMaxOutputChunkSize(
     JNIEnv *env, jclass, jlong j_max_chunk_size) {
   try {
     cudf::jni::auto_set_device(env);
@@ -86,7 +92,7 @@ Java_ai_rapids_cudf_nvcomp_NvcompJni_batchedLZ4CompressGetMaxOutputChunkSize(
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_nvcomp_NvcompJni_batchedLZ4CompressAsync(
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_nvcomp_NvcompJni_batchedLZ4CompressAsync(
     JNIEnv *env, jclass, jlong j_in_ptrs, jlong j_in_sizes, jlong j_chunk_size, jlong j_batch_size,
     jlong j_temp_ptr, jlong j_temp_size, jlong j_out_ptrs, jlong j_compressed_sizes_out_ptr,
     jlong j_stream) {
@@ -109,7 +115,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_nvcomp_NvcompJni_batchedLZ4CompressAs
   CATCH_STD(env, );
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_nvcomp_NvcompJni_batchedLZ4DecompressGetTempSize(
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_nvcomp_NvcompJni_batchedLZ4DecompressGetTempSize(
     JNIEnv *env, jclass, jlong j_batch_size, jlong j_chunk_size) {
   try {
     cudf::jni::auto_set_device(env);
@@ -123,7 +129,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_nvcomp_NvcompJni_batchedLZ4Decompres
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_nvcomp_NvcompJni_batchedLZ4DecompressAsync(
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_nvcomp_NvcompJni_batchedLZ4DecompressAsync(
     JNIEnv *env, jclass, jlong j_in_ptrs, jlong j_in_sizes, jlong j_out_sizes, jlong j_batch_size,
     jlong j_temp_ptr, jlong j_temp_size, jlong j_out_ptrs, jlong j_stream) {
   try {
@@ -151,7 +157,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_nvcomp_NvcompJni_batchedLZ4Decompress
   CATCH_STD(env, );
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_nvcomp_NvcompJni_batchedLZ4GetDecompressSizeAsync(
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_nvcomp_NvcompJni_batchedLZ4GetDecompressSizeAsync(
     JNIEnv *env, jclass, jlong j_in_ptrs, jlong j_in_sizes, jlong j_out_sizes, jlong j_batch_size,
     jlong j_stream) {
   try {
@@ -169,3 +175,4 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_nvcomp_NvcompJni_batchedLZ4GetDecompr
 }
 
 } // extern "C"
+#endif

@@ -22,6 +22,7 @@ def _generic_function(a):
         (lambda x: x in [1, 2, 3, 4], lambda ser: np.isin(ser, [1, 2, 3, 4])),
     ],
 )
+@pytest.mark.skip("udf is not supported on mgpu")
 def test_apply_python_lambda(dtype, udf, testfunc):
 
     size = 500

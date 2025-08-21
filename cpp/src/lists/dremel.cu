@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2022-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -47,7 +51,11 @@ struct def_level_fn {
   uint8_t sub_level_start;
   uint8_t curr_def_level;
 
+#ifdef issue_12127
+  __host__ __device__ uint32_t operator()(size_type i)
+#else
   __device__ uint32_t operator()(size_type i)
+#endif
   {
     uint32_t def       = curr_def_level;
     uint8_t l          = sub_level_start;
@@ -126,7 +134,8 @@ dremel_data get_dremel_data(column_view h_col,
   std::unique_ptr<column> empty_list_offset_col;
   if (has_empty_list_offsets) {
     empty_list_offset_col = make_fixed_width_column(data_type(type_id::INT32), 1);
-    cudaMemsetAsync(empty_list_offset_col->mutable_view().head(), 0, sizeof(size_type), stream);
+    CUDF_CUDA_TRY(cudaMemsetAsync(
+      empty_list_offset_col->mutable_view().head(), 0, sizeof(size_type), stream.value()));
     std::function<column_view(column_view const&)> normalize_col = [&](column_view const& col) {
       auto children = [&]() -> std::vector<column_view> {
         if (col.type().id() == type_id::LIST) {
@@ -330,10 +339,17 @@ dremel_data get_dremel_data(column_view h_col,
     curr_rep_values_size = ends.second - output_zip_it;
 
     // Scan to get distance by which each offset value is shifted due to the insertion of empties
+#ifdef issue_12127
+    auto scan_it = cudf::detail::make_counting_transform_iterator(
+      column_offsets[level],
+      [off = lcv.offsets().data<size_type>(), size = lcv.offsets().size()] __host__ __device__(
+        auto i) -> int { return (i + 1 < size) && (off[i] == off[i + 1]); });
+#else
     auto scan_it = cudf::detail::make_counting_transform_iterator(
       column_offsets[level],
       [off = lcv.offsets().data<size_type>(), size = lcv.offsets().size()] __device__(
         auto i) -> int { return (i + 1 < size) && (off[i] == off[i + 1]); });
+#endif
     rmm::device_uvector<size_type> scan_out(offset_size_at_level, stream);
     thrust::exclusive_scan(
       rmm::exec_policy(stream), scan_it, scan_it + offset_size_at_level, scan_out.begin());
@@ -368,12 +384,17 @@ dremel_data get_dremel_data(column_view h_col,
     // Get empties at this level
     auto [empties, empties_idx, empties_size] =
       get_empties(nesting_levels[level], column_offsets[level], column_ends[level]);
-
+#ifdef issue_12127
+    auto offset_transformer = [new_child_offsets = new_offsets.data(),
+                               child_start       = column_offsets[level + 1]] __host__ __device__(auto x) {
+      return new_child_offsets[x - child_start];  // (x - child's offset)
+    };
+#else
     auto offset_transformer = [new_child_offsets = new_offsets.data(),
                                child_start       = column_offsets[level + 1]] __device__(auto x) {
       return new_child_offsets[x - child_start];  // (x - child's offset)
     };
-
+#endif
     // We will be reading from old rep_levels and writing again to rep_levels. Swap the current
     // rep values into temp_rep_vals so it can become the input and rep_levels can again be output.
     std::swap(temp_rep_vals, rep_level);
@@ -414,10 +435,17 @@ dremel_data get_dremel_data(column_view h_col,
 
     // Scan to get distance by which each offset value is shifted due to the insertion of dremel
     // level value fof an empty list
+#ifdef issue_12127
+    auto scan_it = cudf::detail::make_counting_transform_iterator(
+      column_offsets[level],
+      [off = lcv.offsets().data<size_type>(), size = lcv.offsets().size()] __host__ __device__(
+        auto i) -> int { return (i + 1 < size) && (off[i] == off[i + 1]); });
+#else
     auto scan_it = cudf::detail::make_counting_transform_iterator(
       column_offsets[level],
       [off = lcv.offsets().data<size_type>(), size = lcv.offsets().size()] __device__(
         auto i) -> int { return (i + 1 < size) && (off[i] == off[i + 1]); });
+#endif
     rmm::device_uvector<size_type> scan_out(offset_size_at_level, stream);
     thrust::exclusive_scan(
       rmm::exec_policy(stream), scan_it, scan_it + offset_size_at_level, scan_out.begin());

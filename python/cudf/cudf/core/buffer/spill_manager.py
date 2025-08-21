@@ -1,3 +1,5 @@
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
 # Copyright (c) 2022, NVIDIA CORPORATION.
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
-import rmm.mr
+import rmmx.mr
 
 from cudf.core.buffer.spillable_buffer import SpillableBuffer
 from cudf.options import get_option
@@ -29,13 +31,13 @@ def get_traceback() -> str:
 
 
 def get_rmm_memory_resource_stack(
-    mr: rmm.mr.DeviceMemoryResource,
-) -> List[rmm.mr.DeviceMemoryResource]:
+    mr: rmmx.mr.DeviceMemoryResource,
+) -> List[rmmx.mr.DeviceMemoryResource]:
     """Get the RMM resource stack
 
     Parameters
     ----------
-    mr : rmm.mr.DeviceMemoryResource
+    mr : rmmx.mr.DeviceMemoryResource
         Top of the resource stack
 
     Return
@@ -237,13 +239,13 @@ class SpillManager:
 
         if self._spill_on_demand:
             # Set the RMM out-of-memory handle if not already set
-            mr = rmm.mr.get_current_device_resource()
+            mr = rmmx.mr.get_current_device_resource()
             if all(
-                not isinstance(m, rmm.mr.FailureCallbackResourceAdaptor)
+                not isinstance(m, rmmx.mr.FailureCallbackResourceAdaptor)
                 for m in get_rmm_memory_resource_stack(mr)
             ):
-                rmm.mr.set_current_device_resource(
-                    rmm.mr.FailureCallbackResourceAdaptor(
+                rmmx.mr.set_current_device_resource(
+                    rmmx.mr.FailureCallbackResourceAdaptor(
                         mr, self._out_of_memory_handle
                     )
                 )

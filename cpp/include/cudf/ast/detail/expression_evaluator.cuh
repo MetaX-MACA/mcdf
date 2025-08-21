@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -442,8 +446,14 @@ struct expression_evaluator {
    * @param right_row_index The row to pull the data from the right table.
    * @param output_row_index The row in the output to insert the result.
    */
+  // issue-19236
+#ifdef MGPU_BUILD
+  template <typename ResultSubclass, typename T, bool result_has_nulls>
+  __device__  void evaluate(
+#else
   template <typename ResultSubclass, typename T, bool result_has_nulls>
   __device__ __forceinline__ void evaluate(
+#endif
     expression_result<ResultSubclass, T, result_has_nulls>& output_object,
     cudf::size_type const left_row_index,
     cudf::size_type const right_row_index,

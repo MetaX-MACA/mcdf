@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -135,7 +139,12 @@ class SingleSymbolSmemLUT {
 
 #else
     // CPU-side init
+#ifdef MGPU_BUILD
+//  . it seems that out_offset is not a temp_storage member.
+    std::copy_n(kernel_param.sym_to_sgid, kernel_param.num_valid_entries, this->temp_storage.sym_to_sgid);
+#else
     std::copy_n(kernel_param.sym_to_sgid, kernel_param.num_luts, this->temp_storage.sym_to_sgid);
+#endif
 #endif
   }
 
@@ -143,7 +152,7 @@ class SingleSymbolSmemLUT {
   {
     // Look up the symbol group for given symbol
     return temp_storage
-      .sym_to_sgid[min(static_cast<SymbolGroupIdT>(symbol), num_valid_entries - 1U)];
+      .sym_to_sgid[(int)min(static_cast<SymbolGroupIdT>(symbol), num_valid_entries - 1U)];
   }
 };
 
@@ -400,10 +409,18 @@ class TransducerLookupTable {
     }
     __syncthreads();
 #else
+#ifdef MGPU_BUILD
+//  . it seems that out_offset is not a temp_storage member.
+    std::copy_n(kernel_param.d_out_offsets, num_offsets, this->temp_storage.out_offset);
+    std::copy_n(kernel_param.d_out_symbols,
+                MAX_TABLE_SIZE,
+                this->temp_storage.out_symbols);
+#else
     std::copy_n(kernel_param.d_out_offsets, num_offsets, this->temp_storage.out_symbol_offsets);
     std::copy_n(kernel_param.d_out_symbols,
                 this->temp_storage.out_symbol_offsets,
                 this->temp_storage.out_symbols);
+#endif
 #endif
   }
 

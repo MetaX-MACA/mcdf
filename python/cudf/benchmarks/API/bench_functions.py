@@ -1,3 +1,5 @@
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
 # Copyright (c) 2022, NVIDIA CORPORATION.
 
 """Benchmarks of free functions that accept cudf objects."""
@@ -8,7 +10,7 @@ import pytest_cases
 from config import NUM_ROWS, cudf, cupy
 from utils import benchmark_with_object
 
-
+# failed on mgpu, skip now
 @pytest_cases.parametrize_with_cases("objs", prefix="concat")
 @pytest.mark.parametrize(
     "axis",

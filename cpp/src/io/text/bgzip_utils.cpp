@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -42,7 +46,12 @@ void write_int(std::ostream& output_stream, T val)
 {
   std::array<char, sizeof(T)> bytes;
   // we assume little-endian
+#ifdef MGPU_BUILD
+  // issue-17947 mgpucc std::array has some problem. use & will have error in some compiler.
+  std::memcpy(bytes.data(), &val, sizeof(T));
+#else
   std::memcpy(&bytes[0], &val, sizeof(T));
+#endif
   output_stream.write(bytes.data(), bytes.size());
 }
 

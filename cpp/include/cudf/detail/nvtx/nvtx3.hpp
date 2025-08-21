@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  *  Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
@@ -1547,7 +1551,7 @@ class event_attributes {
         0,                              // color value
         NVTX_PAYLOAD_UNKNOWN,           // payload type
         {},                             // payload value (union)
-        NVTX_MESSAGE_UNKNOWN,           // message type
+        {NVTX_MESSAGE_UNKNOWN},           // message type
         {}                              // message value (union)
       }
   {

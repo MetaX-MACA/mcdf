@@ -23,7 +23,6 @@
 
 #include <cudf/column/column_view.hpp>
 #include <cudf/copying.hpp>
-#include <cudf/detail/gather.hpp>
 #include <cudf/detail/iterator.cuh>
 #include <cudf/lists/lists_column_view.hpp>
 #include <cudf/table/table.hpp>
@@ -38,6 +37,7 @@ using FixedWidthTypesNotBool = cudf::test::Concat<cudf::test::IntegralTypesNotBo
                                                   cudf::test::DurationTypes,
                                                   cudf::test::TimestampTypes>;
 TYPED_TEST_SUITE(GatherTestListTyped, FixedWidthTypesNotBool);
+constexpr int32_t no_use_num{0};
 
 class GatherTestList : public cudf::test::BaseFixture {
 };
@@ -67,7 +67,6 @@ TYPED_TEST(GatherTestListTyped, Gather)
 TYPED_TEST(GatherTestListTyped, GatherNothing)
 {
   using T = TypeParam;
-  using namespace cudf;
 
   // List<T>
   {
@@ -94,13 +93,15 @@ TYPED_TEST(GatherTestListTyped, GatherNothing)
     // even though it is empty past the first level
     cudf::lists_column_view lcv(result->view().column(0));
     EXPECT_EQ(lcv.size(), 0);
-    EXPECT_EQ(lcv.child().type().id(), type_id::LIST);
+    EXPECT_EQ(lcv.child().type().id(), cudf::type_id::LIST);
     EXPECT_EQ(lcv.child().size(), 0);
-    EXPECT_EQ(lists_column_view(lcv.child()).child().type().id(), type_id::LIST);
-    EXPECT_EQ(lists_column_view(lcv.child()).child().size(), 0);
-    EXPECT_EQ(lists_column_view(lists_column_view(lcv.child()).child()).child().type().id(),
-              type_id::INT32);
-    EXPECT_EQ(lists_column_view(lists_column_view(lcv.child()).child()).child().size(), 0);
+    EXPECT_EQ(cudf::lists_column_view(lcv.child()).child().type().id(), cudf::type_id::LIST);
+    EXPECT_EQ(cudf::lists_column_view(lcv.child()).child().size(), 0);
+    EXPECT_EQ(
+      cudf::lists_column_view(cudf::lists_column_view(lcv.child()).child()).child().type().id(),
+      cudf::type_id::INT32);
+    EXPECT_EQ(cudf::lists_column_view(cudf::lists_column_view(lcv.child()).child()).child().size(),
+              0);
   }
 }
 
@@ -144,6 +145,22 @@ TYPED_TEST(GatherTestListTyped, GatherNested)
 
   // List<List<List<T>>>
   {
+#ifdef MGPU_BUILD
+    LCW<T> lists_of_nested_0(0,1, 1, LCW<T>{LCW<T>{0},LCW<T>{no_use_num, no_use_num}});
+    LCW<T> lists_of_nested_nested_0(0,1, 2, LCW<T>{ std::move(lists_of_nested_0), LCW<T>{LCW<T>{0,1},{no_use_num, no_use_num}} });
+    
+    LCW<T> lists_of_nested_20(0,1, 1, LCW<T>{LCW<T>{10 , 20},LCW<T>{no_use_num, no_use_num}});
+    
+    LCW<T> lists_of_nested_30(0,1, 1, LCW<T>{LCW<T>{30},LCW<T>{no_use_num, no_use_num}});
+
+    LCW<T> list{{{{2, 3}, {4, 5}}, {{6, 7, 8}, {9, 10, 11}, {12, 13, 14}}},
+                {{{15, 16}, {17, 18}, {17, 18}, {17, 18}, {17, 18}}},
+                std::move(lists_of_nested_nested_0),
+                {{{10}, {20, 30, 40, 50}, {60, 70, 80}},
+                 {{0, 1, 3}, {5}},
+                 {{11, 12, 13, 14, 15}, {16, 17}, {0}}},
+                {std::move(lists_of_nested_20), std::move(lists_of_nested_30), {{40, 50}, {60, 70, 80}}}};
+#else
     LCW<T> list{{{{2, 3}, {4, 5}}, {{6, 7, 8}, {9, 10, 11}, {12, 13, 14}}},
                 {{{15, 16}, {17, 18}, {17, 18}, {17, 18}, {17, 18}}},
                 {{LCW<T>{0}}},
@@ -151,14 +168,28 @@ TYPED_TEST(GatherTestListTyped, GatherNested)
                  {{0, 1, 3}, {5}},
                  {{11, 12, 13, 14, 15}, {16, 17}, {0}}},
                 {{{10, 20}}, {LCW<T>{30}}, {{40, 50}, {60, 70, 80}}}};
+#endif
     cudf::test::fixed_width_column_wrapper<int> gather_map{1, 2, 4};
 
     cudf::table_view source_table({list});
     auto results = cudf::gather(source_table, gather_map);
 
+#ifdef MGPU_BUILD
+    LCW<T> lists_of_nested_0_expect(0,1, 1, LCW<T>{LCW<T>{0},LCW<T>{no_use_num, no_use_num}});
+    LCW<T> lists_of_nested_nested_0_expect(0,1, 2, LCW<T>{ std::move(lists_of_nested_0_expect), LCW<T>{LCW<T>{0,1},{no_use_num, no_use_num}} });
+    
+    LCW<T> lists_of_nested_20_expect(0,1, 1, LCW<T>{LCW<T>{10 , 20},LCW<T>{no_use_num, no_use_num}});
+    
+    LCW<T> lists_of_nested_30_expect(0,1, 1, LCW<T>{LCW<T>{30},LCW<T>{no_use_num, no_use_num}});
+
+    LCW<T> expected{{{{15, 16}, {17, 18}, {17, 18}, {17, 18}, {17, 18}}},
+                    std::move(lists_of_nested_nested_0_expect),
+                    {std::move(lists_of_nested_20_expect), std::move(lists_of_nested_30_expect), {{40, 50}, {60, 70, 80}}}};
+#else
     LCW<T> expected{{{{15, 16}, {17, 18}, {17, 18}, {17, 18}, {17, 18}}},
                     {{LCW<T>{0}}},
                     {{{10, 20}}, {LCW<T>{30}}, {{40, 50}, {60, 70, 80}}}};
+#endif
 
     CUDF_TEST_EXPECT_COLUMNS_EQUAL(results->view().column(0), expected);
   }
@@ -215,6 +246,22 @@ TYPED_TEST(GatherTestListTyped, GatherNestedNulls)
 
   // List<List<List<T>>>
   {
+#ifdef MGPU_BUILD
+    LCW<T> lists_of_nested_0(0,1, 1, LCW<T>{LCW<T>{0},LCW<T>{no_use_num, no_use_num}});
+    LCW<T> lists_of_nested_nested_0(0,1, 2, LCW<T>{ std::move(lists_of_nested_0), LCW<T>{LCW<T>{0,1},{no_use_num, no_use_num}} });
+    
+    LCW<T> lists_of_nested_20(0,1, 1, LCW<T>{LCW<T>{{10 , 20},valids},LCW<T>{no_use_num, no_use_num}});
+    
+    LCW<T> lists_of_nested_30(0,1, 1, LCW<T>{LCW<T>{30},LCW<T>{no_use_num, no_use_num}});
+
+    LCW<T> list{{{{2, 3}, {4, 5}}, {{6, 7, 8}, {9, 10, 11}, {12, 13, 14}}},
+                {{{15, 16}, {{27, 28}, valids}, {{37, 38}, valids}, {47, 48}, {57, 58}}},
+                std::move(lists_of_nested_nested_0),
+                {{{10}, {20, 30, 40, 50}, {60, 70, 80}},
+                 {{0, 1, 3}, {5}},
+                 {{11, 12, 13, 14, 15}, {16, 17}, {0}}},
+                {{std::move(lists_of_nested_20), std::move(lists_of_nested_30), {{40, 50}, {60, 70, 80}}}, valids}};
+#else
     LCW<T> list{{{{2, 3}, {4, 5}}, {{6, 7, 8}, {9, 10, 11}, {12, 13, 14}}},
                 {{{15, 16}, {{27, 28}, valids}, {{37, 38}, valids}, {47, 48}, {57, 58}}},
                 {{LCW<T>{0}}},
@@ -222,15 +269,29 @@ TYPED_TEST(GatherTestListTyped, GatherNestedNulls)
                  {{0, 1, 3}, {5}},
                  {{11, 12, 13, 14, 15}, {16, 17}, {0}}},
                 {{{{{10, 20}, valids}}, {LCW<T>{30}}, {{40, 50}, {60, 70, 80}}}, valids}};
+#endif
 
     cudf::test::fixed_width_column_wrapper<int> gather_map{1, 2, 4};
 
     cudf::table_view source_table({list});
     auto results = cudf::gather(source_table, gather_map);
 
+#ifdef MGPU_BUILD
+    LCW<T> lists_of_nested_0_expect(0,1, 1, LCW<T>{LCW<T>{0},LCW<T>{no_use_num, no_use_num}});
+    LCW<T> lists_of_nested_nested_0_expect(0,1, 2, LCW<T>{ std::move(lists_of_nested_0_expect), LCW<T>{LCW<T>{0,1},{no_use_num, no_use_num}} });
+    
+    LCW<T> lists_of_nested_20_expect(0,1, 1, LCW<T>{LCW<T>{{10 , 20},valids},LCW<T>{no_use_num, no_use_num}});
+    
+    LCW<T> lists_of_nested_30_expect(0,1, 1, LCW<T>{LCW<T>{30},LCW<T>{no_use_num, no_use_num}});
+    
+    LCW<T> expected{{{{15, 16}, {{27, 28}, valids}, {{37, 38}, valids}, {47, 48}, {57, 58}}},
+                    std::move(lists_of_nested_nested_0_expect),
+                    {{std::move(lists_of_nested_20_expect), std::move(lists_of_nested_30_expect), {{40, 50}, {60, 70, 80}}}, valids}};
+#else
     LCW<T> expected{{{{15, 16}, {{27, 28}, valids}, {{37, 38}, valids}, {47, 48}, {57, 58}}},
                     {{LCW<T>{0}}},
                     {{{{{10, 20}, valids}}, {LCW<T>{30}}, {{40, 50}, {60, 70, 80}}}, valids}};
+#endif
 
     CUDF_TEST_EXPECT_COLUMNS_EQUAL(results->view().column(0), expected);
   }
@@ -263,11 +324,7 @@ TYPED_TEST(GatherTestListTyped, GatherDetailInvalidIndex)
     cudf::test::fixed_width_column_wrapper<int> gather_map{0, 15, 16, 2};
 
     cudf::table_view source_table({list});
-    auto results = cudf::detail::gather(source_table,
-                                        gather_map,
-                                        cudf::out_of_bounds_policy::NULLIFY,
-                                        cudf::detail::negative_index_policy::NOT_ALLOWED,
-                                        cudf::get_default_stream());
+    auto results = cudf::gather(source_table, gather_map, cudf::out_of_bounds_policy::NULLIFY);
 
     std::vector<int32_t> expected_validity{1, 0, 0, 1};
     LCW<T> expected{{{{2, 3}, {4, 5}},
@@ -283,7 +340,6 @@ TYPED_TEST(GatherTestListTyped, GatherDetailInvalidIndex)
 TEST_F(GatherTestList, GatherIncompleteHierarchies)
 {
   using LCW = cudf::test::lists_column_wrapper<int32_t>;
-  using namespace cudf;
 
   {
     // List<List<List<int>, but rows 1 and 2 are empty at the very top.
@@ -299,13 +355,15 @@ TEST_F(GatherTestList, GatherIncompleteHierarchies)
     // even though it is empty past the first level
     cudf::lists_column_view lcv(result->view().column(0));
     EXPECT_EQ(lcv.size(), 1);
-    EXPECT_EQ(lcv.child().type().id(), type_id::LIST);
+    EXPECT_EQ(lcv.child().type().id(), cudf::type_id::LIST);
     EXPECT_EQ(lcv.child().size(), 0);
-    EXPECT_EQ(lists_column_view(lcv.child()).child().type().id(), type_id::LIST);
-    EXPECT_EQ(lists_column_view(lcv.child()).child().size(), 0);
-    EXPECT_EQ(lists_column_view(lists_column_view(lcv.child()).child()).child().type().id(),
-              type_id::INT32);
-    EXPECT_EQ(lists_column_view(lists_column_view(lcv.child()).child()).child().size(), 0);
+    EXPECT_EQ(cudf::lists_column_view(lcv.child()).child().type().id(), cudf::type_id::LIST);
+    EXPECT_EQ(cudf::lists_column_view(lcv.child()).child().size(), 0);
+    EXPECT_EQ(
+      cudf::lists_column_view(cudf::lists_column_view(lcv.child()).child()).child().type().id(),
+      cudf::type_id::INT32);
+    EXPECT_EQ(cudf::lists_column_view(cudf::lists_column_view(lcv.child()).child()).child().size(),
+              0);
   }
 
   {
@@ -322,13 +380,15 @@ TEST_F(GatherTestList, GatherIncompleteHierarchies)
     // even though it is empty past the first level
     cudf::lists_column_view lcv(result->view().column(0));
     EXPECT_EQ(lcv.size(), 0);
-    EXPECT_EQ(lcv.child().type().id(), type_id::LIST);
+    EXPECT_EQ(lcv.child().type().id(), cudf::type_id::LIST);
     EXPECT_EQ(lcv.child().size(), 0);
-    EXPECT_EQ(lists_column_view(lcv.child()).child().type().id(), type_id::LIST);
-    EXPECT_EQ(lists_column_view(lcv.child()).child().size(), 0);
-    EXPECT_EQ(lists_column_view(lists_column_view(lcv.child()).child()).child().type().id(),
-              type_id::INT32);
-    EXPECT_EQ(lists_column_view(lists_column_view(lcv.child()).child()).child().size(), 0);
+    EXPECT_EQ(cudf::lists_column_view(lcv.child()).child().type().id(), cudf::type_id::LIST);
+    EXPECT_EQ(cudf::lists_column_view(lcv.child()).child().size(), 0);
+    EXPECT_EQ(
+      cudf::lists_column_view(cudf::lists_column_view(lcv.child()).child()).child().type().id(),
+      cudf::type_id::INT32);
+    EXPECT_EQ(cudf::lists_column_view(cudf::lists_column_view(lcv.child()).child()).child().size(),
+              0);
   }
 }
 
@@ -370,6 +430,19 @@ TYPED_TEST(GatherTestListTyped, GatherSliced)
 
   // List<List<List<T>>>
   {
+#ifdef MGPU_BUILD
+    LCW<T> lists_of_nested_0(0,1, 1, LCW<T>{LCW<T>{0},LCW<T>{no_use_num, no_use_num}});
+    LCW<T> lists_of_nested_nested_0(0,1, 2, LCW<T>{ std::move(lists_of_nested_0), LCW<T>{LCW<T>{0,1},{no_use_num, no_use_num}} });
+    
+    LCW<T> lists_of_nested_10_20_30(0,1, 1, LCW<T>{LCW<T>{10, 20, 30},LCW<T>{no_use_num, no_use_num}});
+
+    LCW<T> lists_of_nested_20_valids(0,1, 1, LCW<T>{LCW<T>{{10, 20},valids},LCW<T>{no_use_num, no_use_num}});
+    // LCW<T> lists_of_nested_20_valids2(0,1, 1, LCW<T>{LCW<T>{{10, 20},valids},LCW<T>{no_use_num, no_use_num}});
+    
+    LCW<T> lists_of_nested_30(0,1, 1, LCW<T>{LCW<T>{30},LCW<T>{no_use_num, no_use_num}});
+    LCW<T> lists_of_nested_30_2(0,1, 1, LCW<T>{LCW<T>{30},LCW<T>{no_use_num, no_use_num}});
+#else
+#endif
     LCW<T> list{
       // slice 0
       {{{2, 3}, {4, 5}}, {{6, 7, 8}, {9, 10, 11}, {12, 13, 14}}},
@@ -378,18 +451,47 @@ TYPED_TEST(GatherTestListTyped, GatherSliced)
        {{11, 12}, {{42, 43, 44}, valids}, {{77, 78}, valids}}},
 
       // slice 1
+#ifdef MGPU_BUILD
+      std::move(lists_of_nested_nested_0),
+#else
       {{LCW<T>{0}}},
+#endif
       {{{10}, {20, 30, 40, 50}, {60, 70, 80}},
        {{0, 1, 3}, {5}},
        {{11, 12, 13, 14, 15}, {16, 17}, {0}}},
       {{{{1, 6}, {60, 70, 80, 100}}, {{10, 11, 13}, {15}}, {{11, 12, 13, 14, 15}}}, valids},
 
       // slice 2
+#ifdef MGPU_BUILD
+      {{std::move(lists_of_nested_20_valids), std::move(lists_of_nested_30), {{40, 50}, {60, 70, 80}}}, valids},
+      {{std::move(lists_of_nested_10_20_30), std::move(lists_of_nested_30_2), {{{20, 30}, valids}, {62, 72, 82}}}, valids}};
+#else
       {{{{{10, 20}, valids}}, {LCW<T>{30}}, {{40, 50}, {60, 70, 80}}}, valids},
       {{{{10, 20, 30}}, {LCW<T>{30}}, {{{20, 30}, valids}, {62, 72, 82}}}, valids}};
+#endif
 
     auto sliced = cudf::slice(list, {0, 1, 2, 5, 5, 7});
 
+#ifdef MGPU_BUILD
+    LCW<T> lists_of_nested_0_expect(0,1, 1, LCW<T>{LCW<T>{0},LCW<T>{no_use_num, no_use_num}});
+    LCW<T> lists_of_nested_nested_0_expect(0,1, 2, LCW<T>{ std::move(lists_of_nested_0_expect), LCW<T>{LCW<T>{0,1},{no_use_num, no_use_num}} });
+    
+    LCW<T> lists_of_nested_10_20_30_expect(0,1, 1, LCW<T>{LCW<T>{10, 20, 30},LCW<T>{no_use_num, no_use_num}});
+    LCW<T> lists_of_nested_10_20_30_expect_1(0,1, 1, LCW<T>{LCW<T>{10, 20, 30},LCW<T>{no_use_num, no_use_num}});
+    LCW<T> lists_of_nested_10_20_30_expect_2(0,1, 1, LCW<T>{LCW<T>{10, 20, 30},LCW<T>{no_use_num, no_use_num}});
+
+    LCW<T> lists_of_nested_20_valids_expect(0,1, 1, LCW<T>{LCW<T>{{10, 20},valids},LCW<T>{no_use_num, no_use_num}});
+    LCW<T> lists_of_nested_20_valids_expect_1(0,1, 1, LCW<T>{LCW<T>{{10, 20},valids},LCW<T>{no_use_num, no_use_num}});
+    LCW<T> lists_of_nested_20_valids_expect_2(0,1, 1, LCW<T>{LCW<T>{{10, 20},valids},LCW<T>{no_use_num, no_use_num}});
+    
+    LCW<T> lists_of_nested_30_expect(0,1, 1, LCW<T>{LCW<T>{30},LCW<T>{no_use_num, no_use_num}});
+    LCW<T> lists_of_nested_30_expect_1(0,1, 1, LCW<T>{LCW<T>{30},LCW<T>{no_use_num, no_use_num}});
+    LCW<T> lists_of_nested_30_expect_2(0,1, 1, LCW<T>{LCW<T>{30},LCW<T>{no_use_num, no_use_num}});
+    LCW<T> lists_of_nested_30_expect_3(0,1, 1, LCW<T>{LCW<T>{30},LCW<T>{no_use_num, no_use_num}});
+    LCW<T> lists_of_nested_30_expect_4(0,1, 1, LCW<T>{LCW<T>{30},LCW<T>{no_use_num, no_use_num}});
+    LCW<T> lists_of_nested_30_expect_5(0,1, 1, LCW<T>{LCW<T>{30},LCW<T>{no_use_num, no_use_num}});
+#else
+#endif
     // gather from slice 0
     {
       cudf::table_view tbl({sliced[0]});
@@ -413,7 +515,11 @@ TYPED_TEST(GatherTestListTyped, GatherSliced)
 
         {{{{1, 6}, {60, 70, 80, 100}}, {{10, 11, 13}, {15}}, {{11, 12, 13, 14, 15}}}, valids},
 
+#ifdef MGPU_BUILD
+        std::move(lists_of_nested_nested_0_expect),
+#else
         {{LCW<T>{0}}},
+#endif
 
         {{{10}, {20, 30, 40, 50}, {60, 70, 80}},
          {{0, 1, 3}, {5}},
@@ -428,12 +534,21 @@ TYPED_TEST(GatherTestListTyped, GatherSliced)
 
       cudf::test::fixed_width_column_wrapper<int> map{1, 0, 0, 1, 1, 0};
       auto result = cudf::gather(tbl, map);
+#ifdef MGPU_BUILD
+      LCW<T> expected{{{std::move(lists_of_nested_10_20_30_expect), std::move(lists_of_nested_30_expect), {{{20, 30}, valids}, {62, 72, 82}}}, valids},
+                      {{std::move(lists_of_nested_20_valids_expect), std::move(lists_of_nested_30_expect_1), {{40, 50}, {60, 70, 80}}}, valids},
+                      {{std::move(lists_of_nested_20_valids_expect_1), std::move(lists_of_nested_30_expect_2), {{40, 50}, {60, 70, 80}}}, valids},
+                      {{std::move(lists_of_nested_10_20_30_expect_1), std::move(lists_of_nested_30_expect_3), {{{20, 30}, valids}, {62, 72, 82}}}, valids},
+                      {{std::move(lists_of_nested_10_20_30_expect_2), std::move(lists_of_nested_30_expect_4), {{{20, 30}, valids}, {62, 72, 82}}}, valids},
+                      {{std::move(lists_of_nested_20_valids_expect_2), std::move(lists_of_nested_30_expect_5), {{40, 50}, {60, 70, 80}}}, valids}};
+#else
       LCW<T> expected{{{{{10, 20, 30}}, {LCW<T>{30}}, {{{20, 30}, valids}, {62, 72, 82}}}, valids},
                       {{{{{10, 20}, valids}}, {LCW<T>{30}}, {{40, 50}, {60, 70, 80}}}, valids},
                       {{{{{10, 20}, valids}}, {LCW<T>{30}}, {{40, 50}, {60, 70, 80}}}, valids},
                       {{{{10, 20, 30}}, {LCW<T>{30}}, {{{20, 30}, valids}, {62, 72, 82}}}, valids},
                       {{{{10, 20, 30}}, {LCW<T>{30}}, {{{20, 30}, valids}, {62, 72, 82}}}, valids},
                       {{{{{10, 20}, valids}}, {LCW<T>{30}}, {{40, 50}, {60, 70, 80}}}, valids}};
+#endif
       CUDF_TEST_EXPECT_COLUMNS_EQUIVALENT(expected, result->get_column(0).view());
     }
   }

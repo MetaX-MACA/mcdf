@@ -9,7 +9,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-import rmm
+import rmmx
 
 import cudf
 from cudf._lib.copying import get_element
@@ -158,9 +158,11 @@ def test_scalar_device_initialization(value):
 @pytest.mark.parametrize("value", DECIMAL_VALUES)
 @pytest.mark.parametrize(
     "decimal_type",
-    [cudf.Decimal32Dtype, cudf.Decimal64Dtype, cudf.Decimal128Dtype],
+    [cudf.Decimal32Dtype, cudf.Decimal64Dtype, cudf.Decimal128Dtype], #decimal128 not supported on mgpu
 )
 def test_scalar_device_initialization_decimal(value, decimal_type):
+    if decimal_type == cudf.Decimal128Dtype:
+        pytest.skip("Decimal128Dtype not supported on mgpu")
     dtype = decimal_type._from_decimal(value)
     column = cudf.Series([str(value)]).astype(dtype)._column
     dev_slr = get_element(column, 0)
@@ -427,7 +429,7 @@ def test_scalar_cache_rmm_hook():
 
     assert s is s2
 
-    rmm.reinitialize()
+    rmmx.reinitialize()
 
     s3 = cudf.Scalar(1)
     assert s3 is not s

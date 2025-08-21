@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -525,7 +529,9 @@ __launch_bounds__(int32_t(AgentDFAPolicy::BLOCK_THREADS)) __global__
     thrust::sequence(thrust::seq, std::begin(state_vector), std::end(state_vector));
 
     // Compute the state transition vector
-    agent_dfa.GetThreadStateTransitionVector<NUM_STATES>(symbol_matcher,
+    //  issue-12432 error: reference to non-static member function must be called
+    // add template keyword to fix. need to check the root cause.
+    agent_dfa.template GetThreadStateTransitionVector<NUM_STATES>(symbol_matcher,
                                                          transition_table,
                                                          d_chars,
                                                          blockIdx.x * SYMBOLS_PER_BLOCK,

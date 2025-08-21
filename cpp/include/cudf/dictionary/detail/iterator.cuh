@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -34,7 +38,12 @@ template <typename KeyType>
 struct dictionary_access_fn {
   dictionary_access_fn(column_device_view const& d_dictionary) : d_dictionary{d_dictionary} {}
 
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ KeyType operator()(size_type idx) const
+#else
   __device__ KeyType operator()(size_type idx) const
+#endif
   {
     if (d_dictionary.is_null(idx)) return KeyType{};
     auto keys = d_dictionary.child(dictionary_column_view::keys_column_index);
@@ -81,7 +90,11 @@ struct dictionary_access_pair_fn {
     if (has_nulls) { CUDF_EXPECTS(d_dictionary.nullable(), "unexpected non-nullable column"); }
   }
 
+#ifdef issue_12127
+  __host__ __device__ thrust::pair<KeyType, bool> operator()(size_type idx) const
+#else
   __device__ thrust::pair<KeyType, bool> operator()(size_type idx) const
+#endif
   {
     if (has_nulls && d_dictionary.is_null(idx)) return {KeyType{}, false};
     auto keys = d_dictionary.child(dictionary_column_view::keys_column_index);

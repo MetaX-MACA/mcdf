@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -336,8 +340,13 @@ struct dispatch_index_of {
     auto const lists_cdv_ptr = column_device_view::create(lists.parent(), stream);
     auto const input_it      = cudf::detail::make_counting_transform_iterator(
       size_type{0},
+#ifdef issue_12127
+      [lists = cudf::detail::lists_column_device_view{*lists_cdv_ptr}] __host__ __device__(auto const idx) {
+        return list_device_view{lists, idx};
+#else
       [lists = cudf::detail::lists_column_device_view{*lists_cdv_ptr}] __device__(auto const idx) {
         return list_device_view{lists, idx};
+#endif
       });
 
     auto out_positions = make_numeric_column(

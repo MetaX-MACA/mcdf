@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -48,7 +52,12 @@ struct var_transform {
   size_type const* d_group_labels;
   size_type ddof;
 
+#ifdef MGPU_BUILD
+//  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ ResultType operator()(size_type i)
+#else
   __device__ ResultType operator()(size_type i)
+#endif
   {
     if (d_values.is_null(i)) return 0.0;
 

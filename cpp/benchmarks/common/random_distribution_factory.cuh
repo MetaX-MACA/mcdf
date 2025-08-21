@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -43,6 +47,21 @@ using integral_to_realType =
   std::conditional_t<cuda::std::is_floating_point_v<T>,
                      T,
                      std::conditional_t<sizeof(T) * 8 <= 23, float, double>>;
+#ifdef MGPU_BUILD1
+// issue-18748  bug need ACL to fix. local build pass.
+template <typename T>
+using real_uniform_type =
+  std::conditional_t<cuda::std::is_integral_v<T>,
+                     thrust::uniform_int_distribution<T>,
+                     thrust::uniform_real_distribution<T>>;
+// template <typename T>
+// using real_random_normal_type = thrust::random::normal_distribution<integral_to_realType<T>>;
+template <typename T>
+using real_normal_type = std::conditional_t<cuda::std::is_floating_point_v<T>,
+                     thrust::random::normal_distribution<T>,
+                     thrust::random::normal_distribution<double>>;
+                    //  std::conditional_t<sizeof(T) * 8 <= 23, thrust::random::normal_distribution<float>, thrust::random::normal_distribution<double>>>;
+#endif
 
 /**
  * @brief Generates a normal distribution between zero and upper_bound.
@@ -146,13 +165,23 @@ distribution_fn<T> make_distribution(distribution_id dist_id, T lower_bound, T u
 {
   switch (dist_id) {
     case distribution_id::NORMAL:
-      return [lower_bound, upper_bound, dist = make_normal_dist(lower_bound, upper_bound)](
+      // issue-18748
+      // return [lower_bound, upper_bound, dist = make_normal_dist(lower_bound, upper_bound)](
+      return [lower_bound, upper_bound, dist = make_uniform_dist(lower_bound, upper_bound)](
                thrust::minstd_rand& engine, size_t size) -> rmm::device_uvector<T> {
         rmm::device_uvector<T> result(size, cudf::get_default_stream());
         thrust::tabulate(thrust::device,
                          result.begin(),
                          result.end(),
+#ifdef MGPU_BUILD1
+                         value_generator<T,real_uniform_type<T>>{lower_bound, upper_bound, engine, dist});
+                         // issue-18748
+                        //  value_generator<T,thrust::random::normal_distribution<integral_to_realType<T>>>{lower_bound, upper_bound, engine, dist});
+                        //  value_generator<T,thrust::random::normal_distribution<integral_to_realType<T>>>{lower_bound, upper_bound, engine, dist});
+                        //  value_generator<T,real_normal_type<T>>{lower_bound, upper_bound, engine, dist});
+#else
                          value_generator{lower_bound, upper_bound, engine, dist});
+#endif
         return result;
       };
     case distribution_id::UNIFORM:
@@ -162,18 +191,30 @@ distribution_fn<T> make_distribution(distribution_id dist_id, T lower_bound, T u
         thrust::tabulate(thrust::device,
                          result.begin(),
                          result.end(),
+#ifdef MGPU_BUILD1
+                         value_generator<T,real_uniform_type<T>>{lower_bound, upper_bound, engine, dist});
+#else
                          value_generator{lower_bound, upper_bound, engine, dist});
+#endif
         return result;
       };
     case distribution_id::GEOMETRIC:
+      // issue-18748
       // kind of exponential distribution from lower_bound to upper_bound.
-      return [lower_bound, upper_bound, dist = geometric_distribution<T>(lower_bound, upper_bound)](
+      // return [lower_bound, upper_bound, dist = geometric_distribution<T>(lower_bound, upper_bound)](
+      return [lower_bound, upper_bound, dist = make_uniform_dist<T>(lower_bound, upper_bound)](
                thrust::minstd_rand& engine, size_t size) -> rmm::device_uvector<T> {
         rmm::device_uvector<T> result(size, cudf::get_default_stream());
         thrust::tabulate(thrust::device,
                          result.begin(),
                          result.end(),
+#ifdef MGPU_BUILD1
+                         value_generator<T,real_uniform_type<T>>{lower_bound, upper_bound, engine, dist});
+                         // issue-18748
+                        //  value_generator<T,geometric_distribution<T>>{lower_bound, upper_bound, engine, dist});
+#else
                          value_generator{lower_bound, upper_bound, engine, dist});
+#endif
         return result;
       };
     default: CUDF_FAIL("Unsupported probability distribution");

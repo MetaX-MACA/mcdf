@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -42,8 +46,13 @@ std::unique_ptr<cudf::scalar> cudf::reduction::nth_element(column_view const& co
     CUDF_EXPECTS(n >= 0 and n < valid_count, "Index out of bounds");
     auto dcol = column_device_view::create(col, stream);
     auto bitmask_iterator =
+#ifdef issue_12127
+      thrust::make_transform_iterator(cudf::detail::make_validity_iterator(*dcol),
+                                      [] __host__ __device__(auto b) { return static_cast<size_type>(b); });
+#else
       thrust::make_transform_iterator(cudf::detail::make_validity_iterator(*dcol),
                                       [] __device__(auto b) { return static_cast<size_type>(b); });
+#endif
     rmm::device_uvector<size_type> null_skipped_index(col.size(), stream);
     // null skipped index for valids only.
     thrust::inclusive_scan(rmm::exec_policy(stream),

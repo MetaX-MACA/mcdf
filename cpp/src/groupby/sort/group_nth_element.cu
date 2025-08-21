@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -81,7 +85,12 @@ std::unique_ptr<column> group_nth_element(column_view const& values,
     auto values_view = column_device_view::create(values, stream);
     auto bitmask_iterator =
       thrust::make_transform_iterator(cudf::detail::make_validity_iterator(*values_view),
+#ifdef MGPU_BUILD
+                                      [] __host__ __device__(auto b) { return static_cast<size_type>(b); });
+#else
                                       [] __device__(auto b) { return static_cast<size_type>(b); });
+#endif
+//  issue-11483 not fixed now. add __host __ temp for build
     rmm::device_uvector<size_type> intra_group_index(values.size(), stream);
     // intra group index for valids only.
     thrust::exclusive_scan_by_key(rmm::exec_policy(stream),

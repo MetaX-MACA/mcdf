@@ -101,7 +101,6 @@ def test_melt(nulls, num_id_vars, num_value_vars, num_rows, dtype):
 def test_df_stack(nulls, num_cols, num_rows, dtype):
     if dtype not in ["float32", "float64"] and nulls in ["some"]:
         pytest.skip(reason="nulls not supported in dtype: " + dtype)
-
     pdf = pd.DataFrame()
     for i in range(num_cols):
         colname = str(i)
@@ -264,6 +263,7 @@ def _prepare_merge_sorted_test(
 @pytest.mark.parametrize("na_position", ["first", "last"])
 @pytest.mark.parametrize("keys", [None, ["id"], ["name", "timestamp"]])
 @pytest.mark.parametrize("nparts", [2, 10])
+@pytest.mark.maca_slow
 def test_df_merge_sorted(nparts, keys, na_position, ascending):
     size = 100
     keys_1 = keys or ["timestamp"]
@@ -296,6 +296,7 @@ def test_df_merge_sorted(nparts, keys, na_position, ascending):
 @pytest.mark.parametrize("ascending", [True, False])
 @pytest.mark.parametrize("index", ["id", "x"])
 @pytest.mark.parametrize("nparts", [2, 10])
+@pytest.mark.maca_slow
 def test_df_merge_sorted_index(nparts, index, ascending):
     size = 100
     df, dfs = _prepare_merge_sorted_test(
@@ -313,6 +314,7 @@ def test_df_merge_sorted_index(nparts, index, ascending):
 @pytest.mark.parametrize("ascending", [True, False])
 @pytest.mark.parametrize("na_position", ["first", "last"])
 @pytest.mark.parametrize("keys", [None, ["name", "timestamp"]])
+@pytest.mark.maca_slow
 def test_df_merge_sorted_ignore_index(keys, na_position, ascending):
     size = 100
     nparts = 3
@@ -350,6 +352,7 @@ def test_df_merge_sorted_ignore_index(keys, na_position, ascending):
 @pytest.mark.parametrize("na_position", ["first", "last"])
 @pytest.mark.parametrize("key", ["id", "name", "timestamp"])
 @pytest.mark.parametrize("nparts", [2, 10])
+@pytest.mark.maca_slow
 def test_series_merge_sorted(nparts, key, na_position, ascending):
     size = 100
     df, dfs = _prepare_merge_sorted_test(
@@ -389,7 +392,13 @@ def test_pivot_simple(index, column, data):
     pdf = pd.DataFrame({"index": index, "column": column, "data": data})
     gdf = cudf.from_pandas(pdf)
 
-    expect = pdf.pivot("index", "column")
+    # In pandas 2.0 this will be a failure because pandas will require all of
+    # these as keyword arguments. Matching that check in cudf is a bit
+    # cumbersome and not worth the effort to match the warning, so this code
+    # just catches pandas's warning (rather than updating the signature) so
+    # that when it starts failing we know to update our impl of pivot.
+    with pytest.warns(FutureWarning):
+        expect = pdf.pivot("index", "column")
     got = gdf.pivot("index", "column")
 
     check_index_and_columns = expect.shape != (0, 0)
@@ -491,6 +500,7 @@ def test_pivot_values(values):
         ),
     ],
 )
+@pytest.mark.maca_slow
 def test_unstack_multiindex(level):
     pdf = pd.DataFrame(
         {
@@ -587,6 +597,7 @@ def test_pivot_duplicate_error():
     "aggfunc", ["mean", "count", {"D": "sum", "E": "count"}]
 )
 @pytest.mark.parametrize("fill_value", [0])
+@pytest.mark.maca_slow
 def test_pivot_table_simple(data, aggfunc, fill_value):
     pdf = pd.DataFrame(data)
     expected = pd.pivot_table(
@@ -625,6 +636,7 @@ def test_pivot_table_simple(data, aggfunc, fill_value):
     "aggfunc", ["mean", "count", {"D": "sum", "E": "count"}]
 )
 @pytest.mark.parametrize("fill_value", [0])
+@pytest.mark.maca_slow
 def test_dataframe_pivot_table_simple(data, aggfunc, fill_value):
     pdf = pd.DataFrame(data)
     expected = pdf.pivot_table(
@@ -644,7 +656,7 @@ def test_dataframe_pivot_table_simple(data, aggfunc, fill_value):
     )
     assert_eq(expected, actual, check_dtype=False)
 
-
+@pytest.mark.maca_slow
 def test_crosstab_simple():
     a = np.array(
         [

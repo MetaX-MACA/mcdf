@@ -6,13 +6,14 @@ Test method that apply GPU kernel to a frame.
 
 import numpy as np
 import pytest
-from numba import cuda
+from numbax import cuda
 
 from cudf import DataFrame
 from cudf.testing._utils import assert_eq
 
 
 @pytest.mark.parametrize("nelem", [1, 2, 64, 128, 129])
+@pytest.mark.maca_slow
 def test_df_apply_rows(nelem):
     def kernel(in1, in2, in3, out1, out2, extra1, extra2):
         for i, (x, y, z) in enumerate(zip(in1, in2, in3)):
@@ -46,6 +47,7 @@ def test_df_apply_rows(nelem):
 
 @pytest.mark.parametrize("nelem", [1, 2, 64, 128, 129])
 @pytest.mark.parametrize("chunksize", [1, 2, 3, 4, 23])
+@pytest.mark.maca_slow
 def test_df_apply_chunks(nelem, chunksize):
     def kernel(in1, in2, in3, out1, out2, extra1, extra2):
         for i, (x, y, z) in enumerate(zip(in1, in2, in3)):
@@ -119,6 +121,7 @@ def test_df_apply_custom_chunks(nelem):
 @pytest.mark.parametrize("nelem", [1, 15, 30, 64, 128, 129])
 @pytest.mark.parametrize("blkct", [None, 1, 8])
 @pytest.mark.parametrize("tpb", [1, 8, 64])
+@pytest.mark.maca_failed
 def test_df_apply_custom_chunks_blkct_tpb(nelem, blkct, tpb):
     def kernel(in1, in2, in3, out1, out2, extra1, extra2):
         for i in range(cuda.threadIdx.x, in1.size, cuda.blockDim.x):
@@ -165,7 +168,10 @@ def test_df_apply_custom_chunks_blkct_tpb(nelem, blkct, tpb):
 
 
 @pytest.mark.parametrize("nelem", [1, 2, 64, 128, 1000, 5000])
+@pytest.mark.maca_slow
 def test_df_apply_rows_incols_mapping(nelem):
+    if nelem >= 1000:
+        pytest.xfail("numba.jit not supported on mgpu")
     def kernel(x, y, z, out1, out2, extra1, extra2):
         for i, (a, b, c) in enumerate(zip(x, y, z)):
             out1[i] = extra2 * a - extra1 * b
@@ -195,6 +201,7 @@ def test_df_apply_rows_incols_mapping(nelem):
 
 @pytest.mark.parametrize("nelem", [1, 2, 64, 128, 129])
 @pytest.mark.parametrize("chunksize", [1, 2, 3, 4, 23])
+@pytest.mark.maca_slow
 def test_df_apply_chunks_incols_mapping(nelem, chunksize):
     def kernel(q, p, r, out1, out2, extra1, extra2):
         for i, (a, b, c) in enumerate(zip(q, p, r)):

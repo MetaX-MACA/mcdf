@@ -74,27 +74,14 @@ auto write_file(std::vector<std::unique_ptr<cudf::column>>& input_columns,
 
     cudf::size_type offset{0};
     for (auto& col : input_columns) {
-      auto const col_typeid = col->type().id();
-      col->set_null_mask(
-        cudf::test::detail::make_null_mask(valid_iter + offset, valid_iter + col->size() + offset));
-
-      if (col_typeid == cudf::type_id::STRUCT) {
-        auto const null_mask  = col->view().null_mask();
-        auto const null_count = col->null_count();
-
-        for (cudf::size_type idx = 0; idx < col->num_children(); ++idx) {
-          cudf::structs::detail::superimpose_parent_nulls(null_mask,
-                                                          null_count,
-                                                          col->child(idx),
-                                                          cudf::get_default_stream(),
-                                                          rmm::mr::get_current_device_resource());
-        }
-      }
-
-      if (col_typeid == cudf::type_id::LIST || col_typeid == cudf::type_id::STRUCT ||
-          col_typeid == cudf::type_id::STRING) {
-        col = cudf::purge_nonempty_nulls(col->view());
-      }
+      auto const null_mask_buff =
+        cudf::test::detail::make_null_mask(valid_iter + offset, valid_iter + col->size() + offset);
+      col = cudf::structs::detail::superimpose_nulls(
+        static_cast<cudf::bitmask_type const*>(null_mask_buff.data()),
+        cudf::UNKNOWN_NULL_COUNT,
+        std::move(col),
+        cudf::get_default_stream(),
+        rmm::mr::get_current_device_resource());
     }
   }
 
@@ -163,7 +150,11 @@ TEST_F(ParquetChunkedReaderTest, TestChunkedReadSimpleData)
 {
   auto constexpr num_rows = 40'000;
 
+#ifdef MGPU_BUILD
+  auto const generate_input = [](bool nullable) {
+#else
   auto const generate_input = [num_rows](bool nullable) {
+#endif
     std::vector<std::unique_ptr<cudf::column>> input_columns;
     auto const value_iter = thrust::make_counting_iterator(0);
     input_columns.emplace_back(int32s_col(value_iter, value_iter + num_rows).release());
@@ -193,7 +184,11 @@ TEST_F(ParquetChunkedReaderTest, TestChunkedReadBoundaryCases)
 
   auto constexpr num_rows = 40'000;
 
+#ifdef MGPU_BUILD
+  auto const [expected, filepath] = []() {
+#else
   auto const [expected, filepath] = [num_rows]() {
+#endif
     std::vector<std::unique_ptr<cudf::column>> input_columns;
     auto const value_iter = thrust::make_counting_iterator(0);
     input_columns.emplace_back(int32s_col(value_iter, value_iter + num_rows).release());
@@ -275,7 +270,11 @@ TEST_F(ParquetChunkedReaderTest, TestChunkedReadWithString)
 {
   auto constexpr num_rows = 60'000;
 
+#ifdef MGPU_BUILD
+  auto const generate_input = [](bool nullable) {
+#else
   auto const generate_input = [num_rows](bool nullable) {
+#endif
     std::vector<std::unique_ptr<cudf::column>> input_columns;
     auto const value_iter = thrust::make_counting_iterator(0);
 
@@ -380,7 +379,11 @@ TEST_F(ParquetChunkedReaderTest, TestChunkedReadWithStructs)
 {
   auto constexpr num_rows = 100'000;
 
+#ifdef MGPU_BUILD
+  auto const generate_input = [](bool nullable) {
+#else
   auto const generate_input = [num_rows](bool nullable) {
+#endif
     std::vector<std::unique_ptr<cudf::column>> input_columns;
     auto const int_iter = thrust::make_counting_iterator(0);
     input_columns.emplace_back(int32s_col(int_iter, int_iter + num_rows).release());
@@ -460,7 +463,11 @@ TEST_F(ParquetChunkedReaderTest, TestChunkedReadWithListsNoNulls)
 {
   auto constexpr num_rows = 100'000;
 
+#ifdef MGPU_BUILD
+  auto const [expected, filepath] = []() {
+#else
   auto const [expected, filepath] = [num_rows]() {
+#endif
     std::vector<std::unique_ptr<cudf::column>> input_columns;
     // 20000 rows in 1 page consist of:
     //
@@ -538,7 +545,11 @@ TEST_F(ParquetChunkedReaderTest, TestChunkedReadWithListsHavingNulls)
 {
   auto constexpr num_rows = 100'000;
 
+#ifdef MGPU_BUILD
+  auto const [expected, filepath] = []() {
+#else
   auto const [expected, filepath] = [num_rows]() {
+#endif
     std::vector<std::unique_ptr<cudf::column>> input_columns;
     // 20000 rows in 1 page consist of:
     //
@@ -620,7 +631,11 @@ TEST_F(ParquetChunkedReaderTest, TestChunkedReadWithStructsOfLists)
 {
   auto constexpr num_rows = 100'000;
 
+#ifdef MGPU_BUILD
+  auto const generate_input = [](bool nullable) {
+#else
   auto const generate_input = [num_rows](bool nullable) {
+#endif
     std::vector<std::unique_ptr<cudf::column>> input_columns;
     auto const int_iter = thrust::make_counting_iterator(0);
     input_columns.emplace_back(int32s_col(int_iter, int_iter + num_rows).release());
@@ -753,7 +768,11 @@ TEST_F(ParquetChunkedReaderTest, TestChunkedReadWithListsOfStructs)
 {
   auto constexpr num_rows = 100'000;
 
+#ifdef MGPU_BUILD
+  auto const generate_input = [](bool nullable) {
+#else
   auto const generate_input = [num_rows](bool nullable) {
+#endif
     std::vector<std::unique_ptr<cudf::column>> input_columns;
     auto const int_iter = thrust::make_counting_iterator(0);
     input_columns.emplace_back(int32s_col(int_iter, int_iter + num_rows).release());

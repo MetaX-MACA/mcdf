@@ -261,12 +261,21 @@ TEST_F(TDigestMergeTest, Simple)
 }
 
 struct key_groups {
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ size_type operator()(size_type i) { return i < 250000 ? 0 : 1; }
+#else
   __device__ size_type operator()(size_type i) { return i < 250000 ? 0 : 1; }
+#endif
 };
 TEST_F(TDigestMergeTest, Grouped)
 {
   auto values = generate_standardized_percentile_distribution(data_type{type_id::FLOAT64});
+#ifdef MGPU_TDRIVER_CASE_SPEEDUP
+  CUDF_EXPECTS(values->size() == 750, "Unexpected distribution size");
+#else
   CUDF_EXPECTS(values->size() == 750000, "Unexpected distribution size");
+#endif
   // all in the same group
   auto keys = cudf::make_fixed_width_column(
     data_type{type_id::INT32}, values->size(), mask_state::UNALLOCATED);
@@ -277,11 +286,19 @@ TEST_F(TDigestMergeTest, Grouped)
                key_iter + keys->size(),
                keys->mutable_view().template begin<int>());
 
+#ifdef MGPU_TDRIVER_CASE_SPEEDUP
+  auto split_values         = cudf::split(*values, {250, 500});
+  auto grouped_split_values = cudf::split(*values, {250});
+  auto split_keys           = cudf::split(*keys, {250, 500});
+
+  int const delta = 10;
+#else
   auto split_values         = cudf::split(*values, {250000, 500000});
   auto grouped_split_values = cudf::split(*values, {250000});
   auto split_keys           = cudf::split(*keys, {250000, 500000});
 
   int const delta = 1000;
+#endif
 
   // generate separate digests
   std::vector<std::unique_ptr<column>> parts;
@@ -306,6 +323,53 @@ TEST_F(TDigestMergeTest, Grouped)
                  std::back_inserter(part_views),
                  [](std::unique_ptr<column> const& col) { return col->view(); });
 
+#ifdef MGPU_TDRIVER_CASE_SPEEDUP
+  // merge delta = 10
+  {
+    int const merge_delta = 10;
+
+    // merge them
+    auto merge_input = cudf::concatenate(part_views);
+    cudf::test::fixed_width_column_wrapper<int> merge_keys{0, 1, 1};
+    cudf::table_view key_table({merge_keys});
+    cudf::groupby::groupby gb(key_table);
+    std::vector<cudf::groupby::aggregation_request> requests;
+    std::vector<std::unique_ptr<cudf::groupby_aggregation>> aggregations;
+    aggregations.push_back(
+      cudf::make_merge_tdigest_aggregation<cudf::groupby_aggregation>(merge_delta));
+    requests.push_back({*merge_input, std::move(aggregations)});
+    auto result = gb.aggregate(requests);
+
+    CUDF_EXPECTS(result.second[0].results[0]->size() == 2, "Unexpected tdigest merge result size");
+    cudf::tdigest::tdigest_column_view tdv(*result.second[0].results[0]);
+
+    // verify centroids
+    std::vector<expected_value> expected{// group 0
+                                         {0, 2.7393196410419409, 23},
+                                         {1, 11.203134634451049, 61},
+                                         {2, 24.485933069208762, 77},
+                                         {3, 38.819987235322202, 63},
+                                         {4, 47.217154430792277, 25},
+                                         {5, 49.83595738179794, 1},
+                                         // group 1
+                                         {6 + 0, 51.507202889054895, 23},
+                                         {6 + 1, 55.427370476239261, 61},
+                                         {6 + 2, 65.392497351875221, 140},
+                                         {6 + 3, 78.293809870437116, 110},
+                                         {6 + 4, 87.477777308347726, 77},
+                                         {6 + 5, 93.897759207668926, 63}};
+    tdigest_sample_compare(tdv, expected);
+
+    // verify min/max
+    auto split_results = cudf::split(*result.second[0].results[0], {1});
+    auto iter          = thrust::make_counting_iterator(0);
+    std::for_each(iter, iter + split_results.size(), [&](size_type i) {
+      auto copied = std::make_unique<column>(split_results[i]);
+      tdigest_minmax_compare<double>(cudf::tdigest::tdigest_column_view(*copied),
+                                     grouped_split_values[i]);
+    });
+  }
+#else
   // merge delta = 1000
   {
     int const merge_delta = 1000;
@@ -453,6 +517,7 @@ TEST_F(TDigestMergeTest, Grouped)
                                      grouped_split_values[i]);
     });
   }
+#endif
 }
 
 TEST_F(TDigestMergeTest, Empty) { tdigest_merge_empty(tdigest_groupby_simple_merge_op{}); }

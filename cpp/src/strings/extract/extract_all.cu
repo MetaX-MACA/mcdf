@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -37,7 +41,7 @@ namespace cudf {
 namespace strings {
 namespace detail {
 
-namespace {
+namespace extract_all_cu{
 
 /**
  * @brief Functor extracts matched string pointers for each input string.
@@ -72,12 +76,18 @@ struct extract_fn {
       // extract each group into the output
       for (auto group_idx = 0; group_idx < groups; ++group_idx) {
         // result is an optional containing the bounds of the extracted string at group_idx
+        //  issue-12598 mccub optional value() not support device code. it need a experimental feature. mgpu will not support it.
         auto const extracted = d_prog.extract(prog_idx, d_str, begin, end, group_idx);
+        bool has_value = true;
+        //  handles empty strings. for empty end will be 0 . conflict with this result
+        if(extracted.first ==0 && extracted.second == -1 ){
+          has_value = false;
+        }
 
         d_output[group_idx + output_idx] = [&] {
-          if (!extracted) { return string_index_pair{nullptr, 0}; }
-          auto const start_offset = d_str.byte_offset(extracted->first);
-          auto const end_offset   = d_str.byte_offset(extracted->second);
+          if (!has_value) { return string_index_pair{nullptr, 0}; }
+          auto const start_offset = d_str.byte_offset(extracted.first);
+          auto const end_offset   = d_str.byte_offset(extracted.second);
           return string_index_pair{d_str.data() + start_offset, end_offset - start_offset};
         }();
       }
@@ -147,7 +157,7 @@ std::unique_ptr<column> extract_all_record(strings_column_view const& input,
   rmm::device_uvector<string_index_pair> indices(total_groups, stream);
 
   launch_for_each_kernel(
-    extract_fn{*d_strings, d_offsets, indices.data()}, *d_prog, strings_count, stream);
+    extract_all_cu::extract_fn{*d_strings, d_offsets, indices.data()}, *d_prog, strings_count, stream);
 
   auto strings_output = make_strings_column(indices.begin(), indices.end(), stream, mr);
 

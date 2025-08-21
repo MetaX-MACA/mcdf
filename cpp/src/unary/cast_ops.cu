@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -55,7 +59,8 @@ struct unary_cast {
     // Convert source tick counts into target tick counts without blindly truncating them
     // by dividing the respective duration time periods (which may not work for time before
     // UNIX epoch)
-    return TargetT{cuda::std::chrono::floor<TargetT::duration>(element.time_since_epoch())};
+    //error: unexpected type name 'duration': expected expression
+    return TargetT{cuda::std::chrono::floor<typename TargetT::duration>(element.time_since_epoch())};
   }
 
   template <
@@ -100,7 +105,8 @@ struct unary_cast {
     std::enable_if_t<(cudf::is_duration<SourceT>() && cudf::is_timestamp<TargetT>())>* = nullptr>
   __device__ inline TargetT operator()(SourceT const element)
   {
-    return TargetT{cuda::std::chrono::floor<TargetT::duration>(element)};
+    //error: unexpected type name 'duration': expected expression
+    return TargetT{cuda::std::chrono::floor<typename TargetT::duration>(element)};
   }
 };
 

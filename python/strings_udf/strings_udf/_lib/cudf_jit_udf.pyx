@@ -1,3 +1,5 @@
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
 # Copyright (c) 2022, NVIDIA CORPORATION.
 
 from libcpp.memory cimport unique_ptr
@@ -7,7 +9,7 @@ from cudf.core.buffer import as_buffer
 
 from cudf._lib.column cimport Column
 from cudf._lib.cpp.column.column cimport column, column_view
-from rmm._lib.device_buffer cimport DeviceBuffer, device_buffer
+from rmmx._lib.device_buffer cimport DeviceBuffer, device_buffer
 
 from strings_udf._lib.cpp.strings_udf cimport (
     column_from_udf_string_array as cpp_column_from_udf_string_array,

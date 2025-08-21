@@ -13,6 +13,9 @@
 # =============================================================================
 cmake_minimum_required(VERSION 3.23.1 FATAL_ERROR)
 
+if(DEFINED ENV{RAPIDS_CMAKE_BREANCH})
+  set(rapids-cmake-branch $ENV{RAPIDS_CMAKE_BREANCH})
+endif()
 include(../../../../fetch_rapids.cmake)
 include(rapids-cmake)
 include(rapids-cuda)
@@ -20,12 +23,43 @@ include(rapids-find)
 include(rapids-cpm)
 rapids_cpm_init()
 
+rapids_cuda_init_architectures(CUDF_JNI)
+
+option(MGPU_BUILD "Build on MGPU" ON)
+if(MGPU_BUILD)
+  if(DEFINED ENV{MACA_PATH})
+    set(WCUDA_PATH $ENV{MACA_PATH}/tools/cu-bridge)
+  else()
+    message(FATAL_ERROR "Please set env parameter MACA_PATH")
+  endif()
+
+  list(APPEND CMAKE_MODULE_PATH "${WCUDA_PATH}/cmake_module/maca")
+endif()
+
+
 # Use GPU_ARCHS if it is defined
 if(DEFINED GPU_ARCHS)
   set(CMAKE_CUDA_ARCHITECTURES "${GPU_ARCHS}")
 endif()
-rapids_cuda_init_architectures(CUDF_JNI)
 
+set(_CMAKE_CUDA_WHOLE_FLAG "-c")
+
+set(WCUDA_PATH $ENV{MACA_PATH}/tools/cu-bridge)
+unset(CMAKE_CXX_COMPILER)
+unset(CMAKE_C_COMPILER)
+unset(CMAKE_CUDA_COMPILER)
+set(CMAKE_CUDA_COMPILER "${WCUDA_PATH}/bin/cucc")
+set(CMAKE_CXX_COMPILER "${WCUDA_PATH}/bin/cucc")
+set(CMAKE_C_COMPILER "${WCUDA_PATH}/bin/cucc")
+
+set(CMAKE_LINKER "${WCUDA_PATH}/bin/cucc")
+set(CMAKE_CUDA_LINK_EXECUTABLE "<CMAKE_LINKER> <OBJECTS> -o <TARGET> <LINK_LIBRARIES>")
+
+set(CMAKE_LINKER "${WCUDA_PATH}/bin/cucc")
+set(CMAKE_CUDA_LINK_EXECUTABLE "<CMAKE_LINKER> <OBJECTS> -o <TARGET> <LINK_LIBRARIES>")
+list(APPEND CMAKE_MODULE_PATH "${WCUDA_PATH}/cmake_module/maca")
+
+message(VERBOSE "CUDF_CPP_BUILD_DIR: ${CUDF_CPP_BUILD_DIR}")
 project(
   CUDF_JNI
   VERSION 23.02.00
@@ -37,16 +71,14 @@ project(
 
 option(USE_NVTX "Build with NVTX support" ON)
 option(BUILD_SHARED_LIBS "Build cuDF JNI shared libraries" ON)
-option(BUILD_TESTS "Configure CMake to build tests" ON)
 option(CUDF_USE_PER_THREAD_DEFAULT_STREAM "Build with per-thread default stream" OFF)
 option(CUDA_STATIC_RUNTIME "Statically link the CUDA runtime" OFF)
 option(USE_GDS "Build with GPUDirect Storage (GDS)/cuFile support" OFF)
-option(CUDF_JNI_LIBCUDF_STATIC "Link with libcudf.a" OFF)
+option(CUDF_JNI_LIBCUDF_STATIC "Link with libcudf.a" ON)
 option(CUDF_JNI_ENABLE_PROFILING "Build with profiling support" ON)
 
 message(VERBOSE "CUDF_JNI: Build with NVTX support: ${USE_NVTX}")
 message(VERBOSE "CUDF_JNI: Build cuDF JNI shared libraries: ${BUILD_SHARED_LIBS}")
-message(VERBOSE "CUDF_JNI: Configure CMake to build tests: ${BUILD_TESTS}")
 message(VERBOSE
         "CUDF_JNI: Build with per-thread default stream: ${CUDF_USE_PER_THREAD_DEFAULT_STREAM}"
 )
@@ -59,23 +91,35 @@ if(NOT DEFINED CUDF_CPP_BUILD_DIR OR CUDF_CPP_BUILD_DIR STREQUAL "")
   if(DEFINED ENV{CUDF_CPP_BUILD_DIR})
     set(CUDF_CPP_BUILD_DIR "$ENV{CUDF_CPP_BUILD_DIR}")
   else()
-    set(CUDF_CPP_BUILD_DIR "${CUDF_SOURCE_DIR}/build")
+    set(CUDF_CPP_BUILD_DIR "${CUDF_SOURCE_DIR}/../java/target/libcudf-cmake-build")
   endif()
 endif()
 
-set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Modules/"
+message(VERBOSE "CUDF_CPP_BUILD_DIR: ${CUDF_CPP_BUILD_DIR}")
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Modules/"
                       "${CUDF_SOURCE_DIR}/cmake/Modules/" ${CMAKE_MODULE_PATH}
 )
 
 # ##################################################################################################
 # * compiler options ------------------------------------------------------------------------------
-
 set(CUDF_CXX_FLAGS "")
 set(CUDF_CUDA_FLAGS "")
 set(CUDF_CXX_DEFINITIONS "")
 set(CUDF_CUDA_DEFINITIONS "")
+set(MGPU_BUILD TRUE)
+if(NOT MGPU_BUILD)
+# * compiler options ------------------------------------------------------------------------------
+rapids_find_package(
+  CUDAToolkit REQUIRED
+  BUILD_EXPORT_SET cudf-exports
+  INSTALL_EXPORT_SET cudf-exports
+)
+else()
+  set(CUDAToolkit_INCLUDE_DIRS ${WCUDA_PATH}/include/)
+  set(CUDAToolkit_LIBRARY_DIR $ENV{MACA_PATH}/lib)
+  set(CUDF_CUDA_FLAGS "-Xcompiler=-fPIC -std=c++17")
+endif()
 
-rapids_find_package(CUDAToolkit REQUIRED)
 include(ConfigureCUDA) # set other CUDA compilation flags
 
 if(CUDF_USE_PER_THREAD_DEFAULT_STREAM)
@@ -90,17 +134,10 @@ rapids_cmake_build_type("Release")
 
 # ##################################################################################################
 # * CUDF ------------------------------------------------------------------------------------------
-
+#
 set(cudf_ROOT "${CUDF_CPP_BUILD_DIR}")
+message(cudf_ROOT="${cudf_ROOT}")
 rapids_find_package(cudf REQUIRED)
-
-# ##################################################################################################
-# * nvcomp------------------------------------------------------------------------------------------
-
-if(NOT DEFINED nvcomp_DIR)
-  set(nvcomp_DIR "${CUDF_CPP_BUILD_DIR}/_deps/nvcomp-build")
-endif()
-rapids_find_package(nvcomp REQUIRED)
 
 # ##################################################################################################
 # * find JNI -------------------------------------------------------------------------------------
@@ -109,14 +146,6 @@ if(JNI_FOUND)
   message(STATUS "JDK with JNI in ${JNI_INCLUDE_DIRS}")
 else()
   message(FATAL_ERROR "JDK with JNI not found, please check your settings.")
-endif()
-
-# ##################################################################################################
-# * GDS/cufile ------------------------------------------------------------------------------------
-
-if(USE_GDS)
-  message(STATUS "Building with GPUDirect Storage (GDS)/cuFile support")
-  find_package(cuFile REQUIRED)
 endif()
 
 # ##################################################################################################
@@ -145,7 +174,7 @@ add_library(
   src/aggregation128_utils.cu
   src/maps_column_view.cu
   src/row_conversion.cu
-  src/check_nvcomp_output_sizes.cu
+  #  src/check_nvcomp_output_sizes.cu
 )
 
 # Disable NVTX if necessary
@@ -169,6 +198,12 @@ if(CUDF_JNI_LIBCUDF_STATIC AND BUILD_SHARED_LIBS)
   target_link_libraries(cudfjnistub -Wl,--no-as-needed cudfjni -Wl,--as-needed)
 endif()
 
+include_directories(
+	${CUDF_SOURCE_DIR}/include
+	${WCUDA_PATH}/include
+	$ENV{MACA_PATH}/include/mcr
+	$ENV{MACA_PATH}/include
+	$ENV{CONDA_PREFIX}/include)
 # ##################################################################################################
 # * include paths ---------------------------------------------------------------------------------
 
@@ -199,6 +234,8 @@ target_compile_options(
   cudfjni PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${CUDF_CXX_FLAGS}>"
                   "$<$<COMPILE_LANGUAGE:CUDA>:${CUDF_CUDA_FLAGS}>"
 )
+
+target_compile_definitions(cudfjni PUBLIC "issue_15361_128_BIT")  # 128bit not support ok by compiler and runtime now.
 
 target_compile_definitions(
   cudfjni PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:${CUDF_CXX_DEFINITIONS}>"
@@ -259,6 +296,7 @@ if(TARGET nvcomp::nvcomp)
     COMMAND
       ${CMAKE_COMMAND} -E copy $<TARGET_FILE:nvcomp::nvcomp> $<TARGET_FILE:nvcomp::nvcomp_gdeflate>
       $<TARGET_FILE:nvcomp::nvcomp_bitcomp> "${PROJECT_BINARY_DIR}"
+
     COMMENT "Copying nvcomp libraries to ${PROJECT_BINARY_DIR}"
   )
 endif()

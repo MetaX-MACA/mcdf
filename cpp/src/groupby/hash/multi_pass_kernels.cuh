@@ -1,4 +1,7 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -63,6 +66,10 @@ struct var_hash_functor {
   }
 
   template <typename Source>
+    // need check. nochange , it seems that this func is not called in mcgraph create graph.
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__
+    #endif 
   __device__ std::enable_if_t<!is_supported<Source>()> operator()(column_device_view const& source,
                                                                   size_type source_index,
                                                                   size_type target_index) noexcept
@@ -71,6 +78,9 @@ struct var_hash_functor {
   }
 
   template <typename Source>
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__
+    #endif 
   __device__ std::enable_if_t<is_supported<Source>()> operator()(column_device_view const& source,
                                                                  size_type source_index,
                                                                  size_type target_index) noexcept
@@ -91,6 +101,9 @@ struct var_hash_functor {
 
     if (target_has_nulls and target.is_null(target_index)) { target.set_valid(target_index); }
   }
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__
+    #endif 
   __device__ inline void operator()(size_type source_index)
   {
     if (row_bitmask == nullptr or cudf::bit_is_set(row_bitmask, source_index)) {

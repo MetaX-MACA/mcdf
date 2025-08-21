@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -461,6 +465,9 @@ class alignas(16) column_device_view : public detail::column_device_view_base {
   struct index_element_fn {
     template <typename IndexType,
               CUDF_ENABLE_IF(is_index_type<IndexType>() and std::is_unsigned_v<IndexType>)>
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__ 
+    #endif 
     __device__ size_type operator()(column_device_view const& indices, size_type index)
     {
       return static_cast<size_type>(indices.element<IndexType>(index));
@@ -469,6 +476,9 @@ class alignas(16) column_device_view : public detail::column_device_view_base {
     template <typename IndexType,
               typename... Args,
               CUDF_ENABLE_IF(not(is_index_type<IndexType>() and std::is_unsigned_v<IndexType>))>
+    #ifdef PERF_TUNING_GROUPBY_INLINE
+    __forceinline__ 
+    #endif 
     __device__ size_type operator()(Args&&... args)
     {
       CUDF_UNREACHABLE("dictionary indices must be an unsigned integral type");
@@ -1227,7 +1237,11 @@ __device__ inline bitmask_type get_mask_offset_word(bitmask_type const* __restri
                  destination_word_index * detail::size_in_bits<bitmask_type>())) {
     next_word = source[source_word_index + 1];
   }
+#ifdef MGPU_BUILD
+  return cudf::bitmask_funnelshift_r(curr_word, next_word, source_begin_bit % detail::size_in_bits<bitmask_type>());
+#else
   return __funnelshift_r(curr_word, next_word, source_begin_bit);
+#endif
 }
 
 #endif
@@ -1265,7 +1279,12 @@ struct value_accessor {
    * @param[in] i index of element
    * @return value of element at index `i`
    */
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ T operator()(cudf::size_type i) const { return col.element<T>(i); }
+#else
   __device__ T operator()(cudf::size_type i) const { return col.element<T>(i); }
+#endif
 };
 
 /**
@@ -1318,7 +1337,12 @@ struct optional_accessor {
    * @return A `thrust::optional` that contains the value of `column[i]` is not null. If that
    * element is null, the resulting optional will not contain a value.
    */
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ inline thrust::optional<T> operator()(cudf::size_type i) const
+#else
   __device__ inline thrust::optional<T> operator()(cudf::size_type i) const
+#endif
   {
     if (has_nulls) {
       return (col.is_valid_nocheck(i)) ? thrust::optional<T>{col.element<T>(i)}
@@ -1370,7 +1394,12 @@ struct pair_accessor {
    * @param[in] i index of the element
    * @return pair(element, validity)
    */
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ inline thrust::pair<T, bool> operator()(cudf::size_type i) const
+#else
   __device__ inline thrust::pair<T, bool> operator()(cudf::size_type i) const
+#endif
   {
     return {col.element<T>(i), (has_nulls ? col.is_valid_nocheck(i) : true)};
   }
@@ -1468,7 +1497,12 @@ struct mutable_value_accessor {
    * @param i index of element to access
    * @return reference to element at `i`
    */
+#ifdef MGPU_BUILD
+//  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ T& operator()(cudf::size_type i) { return col.element<T>(i); }
+#else
   __device__ T& operator()(cudf::size_type i) { return col.element<T>(i); }
+#endif
 };
 
 /**

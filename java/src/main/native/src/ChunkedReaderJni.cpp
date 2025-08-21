@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -35,7 +39,7 @@ extern "C" {
 
 // This function should take all the parameters that `Table.readParquet` takes,
 // plus one more parameter `long chunkSizeByteLimit`.
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ParquetChunkedReader_create(
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_ParquetChunkedReader_create(
     JNIEnv *env, jclass, jlong chunk_read_limit, jobjectArray filter_col_names,
     jbooleanArray j_col_binary_read, jstring inp_file_path, jlong buffer, jlong buffer_length,
     jint unit) {
@@ -85,7 +89,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ParquetChunkedReader_create(
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jboolean JNICALL Java_ai_rapids_cudf_ParquetChunkedReader_hasNext(JNIEnv *env, jclass,
+JNIEXPORT jboolean JNICALL Java_ai_mxmap_cudf_ParquetChunkedReader_hasNext(JNIEnv *env, jclass,
                                                                             jlong handle) {
   JNI_NULL_CHECK(env, handle, "handle is null", false);
 
@@ -97,7 +101,7 @@ JNIEXPORT jboolean JNICALL Java_ai_rapids_cudf_ParquetChunkedReader_hasNext(JNIE
   CATCH_STD(env, false);
 }
 
-JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_ParquetChunkedReader_readChunk(JNIEnv *env, jclass,
+JNIEXPORT jlongArray JNICALL Java_ai_mxmap_cudf_ParquetChunkedReader_readChunk(JNIEnv *env, jclass,
                                                                                 jlong handle) {
   JNI_NULL_CHECK(env, handle, "handle is null", 0);
 
@@ -110,7 +114,7 @@ JNIEXPORT jlongArray JNICALL Java_ai_rapids_cudf_ParquetChunkedReader_readChunk(
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_ParquetChunkedReader_close(JNIEnv *env, jclass,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_ParquetChunkedReader_close(JNIEnv *env, jclass,
                                                                       jlong handle) {
   JNI_NULL_CHECK(env, handle, "handle is null", );
 

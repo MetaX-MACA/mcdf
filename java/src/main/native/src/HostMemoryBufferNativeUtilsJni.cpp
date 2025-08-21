@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2021, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -27,12 +31,12 @@
 
 extern "C" {
 
-JNIEXPORT jobject JNICALL Java_ai_rapids_cudf_HostMemoryBufferNativeUtils_wrapRangeInBuffer(
+JNIEXPORT jobject JNICALL Java_ai_mxmap_cudf_HostMemoryBufferNativeUtils_wrapRangeInBuffer(
     JNIEnv *env, jclass, jlong addr, jlong len) {
   return env->NewDirectByteBuffer(reinterpret_cast<void *>(addr), len);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_HostMemoryBufferNativeUtils_mmap(
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_HostMemoryBufferNativeUtils_mmap(
     JNIEnv *env, jclass, jstring jpath, jint mode, jlong offset, jlong length) {
   JNI_NULL_CHECK(env, jpath, "path is null", 0);
   JNI_ARG_CHECK(env, (mode == 0 || mode == 1), "bad mode value", 0);
@@ -58,7 +62,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_HostMemoryBufferNativeUtils_mmap(
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_HostMemoryBufferNativeUtils_munmap(JNIEnv *env, jclass,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_HostMemoryBufferNativeUtils_munmap(JNIEnv *env, jclass,
                                                                               jlong address,
                                                                               jlong length) {
   JNI_NULL_CHECK(env, address, "address is NULL", );

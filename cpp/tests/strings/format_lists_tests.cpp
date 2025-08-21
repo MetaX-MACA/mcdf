@@ -41,7 +41,12 @@ TEST_F(StringsFormatListsTest, EmptyNestedList)
 {
   using STR_LISTS = cudf::test::lists_column_wrapper<cudf::string_view>;
 
+#ifdef MGPU_BUILD
+    STR_LISTS lists_of_empty(0,1, 1, STR_LISTS{STR_LISTS{},STR_LISTS{"abcd", "ef"}});
+    STR_LISTS input{STR_LISTS{STR_LISTS{}, STR_LISTS{}}, std::move(lists_of_empty)};
+#else
   auto const input = STR_LISTS{STR_LISTS{STR_LISTS{}, STR_LISTS{}}, STR_LISTS{STR_LISTS{}}};
+#endif
   auto const view  = cudf::lists_column_view(input);
 
   auto results  = cudf::strings::format_list_column(view);

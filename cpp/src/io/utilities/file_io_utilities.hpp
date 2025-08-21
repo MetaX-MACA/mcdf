@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -16,11 +20,12 @@
 
 #pragma once
 
+#define CUFILE_FOUND 1
 #ifdef CUFILE_FOUND
 #include "thread_pool.hpp"
 
 #include <cudf_test/file_utilities.hpp>
-#include <cufile.h>
+#include <mcfile.h>
 #endif
 
 #include <rmm/cuda_stream_view.hpp>
@@ -34,6 +39,20 @@ namespace cudf {
 namespace io {
 namespace detail {
 
+#ifdef CUFILE_FOUND
+using CUfileHandle_t = MCfileHandle_t;
+using CUfileDescr_t = MCfileDescr_t;
+#define  cuFileDriverOpen  mcFileDriverOpen
+#define  cuFileDriverClose  mcFileDriverClose
+#define  cuFileHandleRegister  mcFileHandleRegister
+#define  cuFileHandleDeregister  mcFileHandleDeregister
+#define  cuFileRead  mcFileRead
+#define  cuFileWrite  mcFileWrite 
+
+#define  CU_FILE_SUCCESS  MC_FILE_SUCCESS
+#define  CU_FILE_HANDLE_TYPE_OPAQUE_FD  MC_FILE_HANDLE_TYPE_OPAQUE_FD
+#define  CU_FILE_SUCCESS  MC_FILE_SUCCESS
+#endif
 /**
  * @brief Class that provides RAII for file handling.
  */

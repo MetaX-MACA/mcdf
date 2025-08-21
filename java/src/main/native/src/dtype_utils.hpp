@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -45,8 +49,11 @@ inline cudf::data_type timestamp_to_duration(cudf::data_type dt) {
 }
 
 inline bool is_decimal_type(cudf::type_id n_type) {
-  return n_type == cudf::type_id::DECIMAL32 || n_type == cudf::type_id::DECIMAL64 ||
-         n_type == cudf::type_id::DECIMAL128;
+  return n_type == cudf::type_id::DECIMAL32 || n_type == cudf::type_id::DECIMAL64
+#ifndef issue_15361_128_BIT
+      || n_type == cudf::type_id::DECIMAL128
+#endif
+      ;
 }
 
 // create data_type including scale for decimal type

@@ -4,7 +4,7 @@ import operator
 
 import numpy as np
 import pytest
-from numba import cuda
+from numbax import cuda
 
 import cudf
 from cudf.core.missing import NA
@@ -23,12 +23,6 @@ from cudf.testing._utils import (
 )
 
 
-# only run string udf tests if library exists and is enabled
-def string_udf_test(f):
-    if _STRING_UDFS_ENABLED:
-        return f
-    else:
-        return pytest.mark.skip(reason="String UDFs not enabled")(f)
 
 
 @pytest.fixture(scope="module")
@@ -90,6 +84,7 @@ def run_masked_udf_series(func, data, args=(), **kwargs):
 
 
 @pytest.mark.parametrize("op", arith_ops)
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_arith_masked_vs_masked(op):
     # This test should test all the typing
     # and lowering for arithmetic ops between
@@ -104,6 +99,7 @@ def test_arith_masked_vs_masked(op):
 
 
 @pytest.mark.parametrize("op", bitwise_ops)
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_bitwise_masked_vs_masked(op):
     # This test should test all the typing
     # and lowering for bitwise ops between
@@ -140,6 +136,7 @@ def test_bitwise_masked_vs_masked(op):
     ],
 )
 @pytest.mark.parametrize("op", [operator.add, operator.sub])
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_arith_masked_vs_masked_datelike(op, dtype_l, dtype_r):
     # Datetime version of the above
     # does not test all dtype combinations for now
@@ -164,6 +161,7 @@ def test_arith_masked_vs_masked_datelike(op, dtype_l, dtype_r):
 
 
 @pytest.mark.parametrize("op", comparison_ops)
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_compare_masked_vs_masked(op):
     # this test should test all the
     # typing and lowering for comparisons
@@ -185,6 +183,7 @@ def test_compare_masked_vs_masked(op):
 @pytest.mark.parametrize("op", arith_ops)
 @pytest.mark.parametrize("constant", [1, 1.5, True, False])
 @pytest.mark.parametrize("data", [[1, 2, cudf.NA]])
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_arith_masked_vs_constant(op, constant, data):
     def func(row):
         x = row["data"]
@@ -215,7 +214,8 @@ def test_arith_masked_vs_constant(op, constant, data):
 @pytest.mark.parametrize("op", arith_ops)
 @pytest.mark.parametrize("constant", [1, 1.5, True, False])
 @pytest.mark.parametrize("data", [[2, 3, cudf.NA], [1, cudf.NA, 1]])
-def test_arith_masked_vs_constant_reflected(op, constant, data):
+@pytest.mark.skip("udf is not supported on mgpu cudf")
+def test_arith_masked_vs_constant_reflected(request, op, constant, data):
     def func(row):
         x = row["data"]
         return op(constant, x)
@@ -223,31 +223,41 @@ def test_arith_masked_vs_constant_reflected(op, constant, data):
     # Just a single column -> result will be all NA
     gdf = cudf.DataFrame({"data": data})
 
-    if constant == 1 and op in {operator.pow, operator.ipow}:
-        # The following tests cases yield differing results from pandas:
-        # - 1**NA
-        # - True**NA
-        # both due to pandas insisting that this is equal to 1.
-        pytest.skip()
+    # cudf differs from pandas for 1**NA
+    request.applymarker(
+        pytest.mark.xfail(
+            condition=(constant == 1 and op in {operator.pow, operator.ipow}),
+            reason="https://github.com/rapidsai/cudf/issues/7478",
+        )
+    )
     run_masked_udf_test(func, gdf, check_dtype=False)
 
 
 @pytest.mark.parametrize("op", arith_ops)
 @pytest.mark.parametrize("data", [[1, cudf.NA, 3], [2, 3, cudf.NA]])
-def test_arith_masked_vs_null(op, data):
+@pytest.mark.skip("udf is not supported on mgpu cudf")
+def test_arith_masked_vs_null(request, op, data):
     def func(row):
         x = row["data"]
         return op(x, NA)
 
     gdf = cudf.DataFrame({"data": data})
 
-    if 1 in gdf["data"] and op in {operator.pow, operator.ipow}:
-        # In pandas, 1**NA == 1.
-        pytest.skip()
+    # In pandas, 1**NA == 1.
+    request.applymarker(
+        pytest.mark.xfail(
+            condition=(
+                (gdf["data"] == 1).any()
+                and op in {operator.pow, operator.ipow}
+            ),
+            reason="https://github.com/rapidsai/cudf/issues/7478",
+        )
+    )
     run_masked_udf_test(func, gdf, check_dtype=False)
 
 
 @pytest.mark.parametrize("op", arith_ops)
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_arith_masked_vs_null_reflected(op):
     def func(row):
         x = row["data"]
@@ -258,6 +268,7 @@ def test_arith_masked_vs_null_reflected(op):
 
 
 @pytest.mark.parametrize("op", unary_ops)
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_unary_masked(op):
     # This test should test all the typing
     # and lowering for unary ops
@@ -282,7 +293,7 @@ def test_unary_masked(op):
         gdf = cudf.DataFrame({"a": [-125.60, 395.2, 0.0, None]})
     run_masked_udf_test(func, gdf, check_dtype=False)
 
-
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_masked_is_null_conditional():
     def func(row):
         x = row["a"]
@@ -295,7 +306,7 @@ def test_masked_is_null_conditional():
     gdf = cudf.DataFrame({"a": [1, None, 3, None], "b": [4, 5, None, None]})
     run_masked_udf_test(func, gdf, check_dtype=False)
 
-
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_apply_contains():
     def func(row):
         x = row["a"]
@@ -307,6 +318,7 @@ def test_apply_contains():
 
 @parametrize_numeric_dtypes_pairwise
 @pytest.mark.parametrize("op", [operator.add, operator.and_, operator.eq])
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_apply_mixed_dtypes(left_dtype, right_dtype, op):
     """
     Test that operations can be performed between columns
@@ -334,6 +346,7 @@ def test_apply_mixed_dtypes(left_dtype, right_dtype, op):
 
 
 @pytest.mark.parametrize("val", [5, 5.5])
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_apply_return_literal(val):
     """
     Test unification codepath for scalars and MaskedType
@@ -353,7 +366,7 @@ def test_apply_return_literal(val):
 
     run_masked_udf_test(func, gdf, check_dtype=False)
 
-
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_apply_return_null():
     """
     Tests casting / unification of Masked and NA
@@ -369,7 +382,7 @@ def test_apply_return_null():
     gdf = cudf.DataFrame({"a": [1, None, 3]})
     run_masked_udf_test(func, gdf, check_dtype=False)
 
-
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_apply_return_either_null_or_literal():
     def func(row):
         x = row["a"]
@@ -381,7 +394,7 @@ def test_apply_return_either_null_or_literal():
     gdf = cudf.DataFrame({"a": [1, 3, 6]})
     run_masked_udf_test(func, gdf, check_dtype=False)
 
-
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_apply_return_literal_only():
     def func(x):
         return 5
@@ -389,7 +402,7 @@ def test_apply_return_literal_only():
     gdf = cudf.DataFrame({"a": [1, None, 3]})
     run_masked_udf_test(func, gdf, check_dtype=False)
 
-
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_apply_everything():
     def func(row):
         w = row["a"]
@@ -432,6 +445,7 @@ def test_apply_everything():
     "data,name",
     [([1, 2, 3], None), ([1, cudf.NA, 3], None), ([1, 2, 3], "test_name")],
 )
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_series_apply_basic(data, name):
     data = cudf.Series(data, name=name)
 
@@ -440,7 +454,7 @@ def test_series_apply_basic(data, name):
 
     run_masked_udf_series(func, data, check_dtype=False)
 
-
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_series_apply_null_conditional():
     def func(x):
         if x is NA:
@@ -457,6 +471,7 @@ def test_series_apply_null_conditional():
 
 
 @pytest.mark.parametrize("op", arith_ops)
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_series_arith_masked_vs_masked(op):
     def func(x):
         return op(x, x)
@@ -466,6 +481,7 @@ def test_series_arith_masked_vs_masked(op):
 
 
 @pytest.mark.parametrize("op", comparison_ops)
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_series_compare_masked_vs_masked(op):
     """
     In the series case, only one other MaskedType to compare with
@@ -481,40 +497,48 @@ def test_series_compare_masked_vs_masked(op):
 
 @pytest.mark.parametrize("op", arith_ops)
 @pytest.mark.parametrize("constant", [1, 1.5, cudf.NA])
-def test_series_arith_masked_vs_constant(op, constant):
+@pytest.mark.skip("udf is not supported on mgpu cudf")
+def test_series_arith_masked_vs_constant(request, op, constant):
     def func(x):
         return op(x, constant)
 
     # Just a single column -> result will be all NA
     data = cudf.Series([1, 2, cudf.NA])
-    if constant is cudf.NA and op in {operator.pow, operator.ipow}:
-        # in pandas, 1**NA == 1. In cudf, 1**NA == 1.
-        with pytest.xfail():
-            run_masked_udf_series(func, data, check_dtype=False)
-        return
+    # in pandas, 1**NA == 1. In cudf, 1**NA == NA.
+    request.applymarker(
+        pytest.mark.xfail(
+            condition=(
+                constant is cudf.NA and op in {operator.pow, operator.ipow}
+            ),
+            reason="https://github.com/rapidsai/cudf/issues/7478",
+        )
+    )
     run_masked_udf_series(func, data, check_dtype=False)
 
 
 @pytest.mark.parametrize("op", arith_ops)
 @pytest.mark.parametrize("constant", [1, 1.5, cudf.NA])
-def test_series_arith_masked_vs_constant_reflected(op, constant):
+@pytest.mark.skip("udf is not supported on mgpu cudf")
+def test_series_arith_masked_vs_constant_reflected(request, op, constant):
     def func(x):
         return op(constant, x)
 
     # Just a single column -> result will be all NA
     data = cudf.Series([1, 2, cudf.NA])
-    if (
-        constant is not cudf.NA
-        and constant == 1
-        and op in {operator.pow, operator.ipow}
-    ):
-        # in pandas, 1**NA == 1. In cudf, 1**NA == 1.
-        with pytest.xfail():
-            run_masked_udf_series(func, data, check_dtype=False)
-        return
+    # Using in {1} since bool(NA == 1) raises a TypeError since NA is
+    # neither truthy nor falsy
+    # in pandas, 1**NA == 1. In cudf, 1**NA == NA.
+    request.applymarker(
+        pytest.mark.xfail(
+            condition=(
+                constant in {1} and op in {operator.pow, operator.ipow}
+            ),
+            reason="https://github.com/rapidsai/cudf/issues/7478",
+        )
+    )
     run_masked_udf_series(func, data, check_dtype=False)
 
-
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_series_masked_is_null_conditional():
     def func(x):
         if x is NA:
@@ -528,6 +552,7 @@ def test_series_masked_is_null_conditional():
 
 
 @pytest.mark.parametrize("op", arith_ops + comparison_ops)
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_masked_udf_lambda_support(op):
     func = lambda row: op(row["a"], row["b"])  # noqa: E731
 
@@ -539,6 +564,7 @@ def test_masked_udf_lambda_support(op):
 
 
 @pytest.mark.parametrize("op", arith_ops + comparison_ops)
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_masked_udf_nested_function_support(op):
     """
     Nested functions need to be explicitly jitted by the user
@@ -583,6 +609,7 @@ def test_masked_udf_nested_function_support(op):
         {"a": [1, 2, 3], "b": [4, 5, 6], "c": ["a", "b", "c"]},
     ],
 )
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_masked_udf_subset_selection(data):
     def func(row):
         return row["a"] + row["b"]
@@ -603,6 +630,7 @@ def test_masked_udf_subset_selection(data):
         [{"a": 1}, {"a": 2}, {"a": 3}],
     ],
 )
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_masked_udf_unsupported_dtype(unsupported_col):
     data = cudf.DataFrame()
     data["unsupported_col"] = unsupported_col
@@ -639,6 +667,7 @@ def test_masked_udf_unsupported_dtype(unsupported_col):
     ],
 )
 @pytest.mark.parametrize("op", arith_ops + comparison_ops)
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_masked_udf_scalar_args_binops(data, op):
     data = cudf.DataFrame(data)
 
@@ -657,6 +686,7 @@ def test_masked_udf_scalar_args_binops(data, op):
     ],
 )
 @pytest.mark.parametrize("op", arith_ops + comparison_ops)
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_masked_udf_scalar_args_binops_multiple(data, op):
     data = cudf.DataFrame(data)
 
@@ -677,6 +707,7 @@ def test_masked_udf_scalar_args_binops_multiple(data, op):
     ],
 )
 @pytest.mark.parametrize("op", arith_ops + comparison_ops)
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_mask_udf_scalar_args_binops_series(data, op):
     data = cudf.Series(data)
 
@@ -695,6 +726,7 @@ def test_mask_udf_scalar_args_binops_series(data, op):
     ],
 )
 @pytest.mark.parametrize("op", arith_ops + comparison_ops)
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_masked_udf_scalar_args_binops_multiple_series(data, op):
     data = cudf.Series(data)
 
@@ -705,7 +737,7 @@ def test_masked_udf_scalar_args_binops_multiple_series(data, op):
 
     run_masked_udf_series(func, data, args=(1, 2), check_dtype=False)
 
-
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_masked_udf_caching():
     # Make sure similar functions that differ
     # by simple things like constants actually
@@ -738,210 +770,11 @@ def test_masked_udf_caching():
     assert precompiled.currsize == 1
 
 
-@string_udf_test
-def test_string_udf_len(str_udf_data):
-    def func(row):
-        return len(row["str_col"])
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-def test_string_udf_startswith(str_udf_data, substr):
-    def func(row):
-        return row["str_col"].startswith(substr)
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-def test_string_udf_endswith(str_udf_data, substr):
-    def func(row):
-        return row["str_col"].endswith(substr)
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-def test_string_udf_find(str_udf_data, substr):
-    def func(row):
-        return row["str_col"].find(substr)
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-def test_string_udf_rfind(str_udf_data, substr):
-    def func(row):
-        return row["str_col"].rfind(substr)
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-def test_string_udf_contains(str_udf_data, substr):
-    def func(row):
-        return substr in row["str_col"]
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-@pytest.mark.parametrize("other", ["cudf", "123", "", " "])
-@pytest.mark.parametrize("cmpop", comparison_ops)
-def test_string_udf_cmpops(str_udf_data, other, cmpop):
-    def func(row):
-        return cmpop(row["str_col"], other)
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-def test_string_udf_isalnum(str_udf_data):
-    def func(row):
-        return row["str_col"].isalnum()
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-def test_string_udf_isalpha(str_udf_data):
-    def func(row):
-        return row["str_col"].isalpha()
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-def test_string_udf_isdigit(str_udf_data):
-    def func(row):
-        return row["str_col"].isdigit()
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-def test_string_udf_isdecimal(str_udf_data):
-    def func(row):
-        return row["str_col"].isdecimal()
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-def test_string_udf_isupper(str_udf_data):
-    def func(row):
-        return row["str_col"].isupper()
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-def test_string_udf_islower(str_udf_data):
-    def func(row):
-        return row["str_col"].islower()
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-def test_string_udf_isspace(str_udf_data):
-    def func(row):
-        return row["str_col"].isspace()
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-def test_string_udf_istitle(str_udf_data):
-    def func(row):
-        return row["str_col"].istitle()
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-def test_string_udf_count(str_udf_data, substr):
-    def func(row):
-        return row["str_col"].count(substr)
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-def test_string_udf_return_string(str_udf_data):
-    def func(row):
-        return row["str_col"]
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-@pytest.mark.parametrize("strip_char", ["1", "a", "12", " ", "", ".", "@"])
-def test_string_udf_strip(str_udf_data, strip_char):
-    def func(row):
-        return row["str_col"].strip(strip_char)
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-@pytest.mark.parametrize("strip_char", ["1", "a", "12", " ", "", ".", "@"])
-def test_string_udf_lstrip(str_udf_data, strip_char):
-    def func(row):
-        return row["str_col"].lstrip(strip_char)
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-@pytest.mark.parametrize("strip_char", ["1", "a", "12", " ", "", ".", "@"])
-def test_string_udf_rstrip(str_udf_data, strip_char):
-    def func(row):
-        return row["str_col"].rstrip(strip_char)
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-def test_string_udf_upper(str_udf_data):
-    def func(row):
-        return row["str_col"].upper()
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-def test_string_udf_lower(str_udf_data):
-    def func(row):
-        return row["str_col"].lower()
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-@pytest.mark.parametrize("concat_char", ["1", "a", "12", " ", "", ".", "@"])
-def test_string_udf_concat(str_udf_data, concat_char):
-    def func(row):
-        return row["str_col"] + concat_char
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
-@string_udf_test
-@pytest.mark.parametrize("to_replace", ["a", "1", "", "@"])
-@pytest.mark.parametrize("replacement", ["a", "1", "", "@"])
-def test_string_udf_replace(str_udf_data, to_replace, replacement):
-    def func(row):
-        return row["str_col"].replace(to_replace, replacement)
-
-    run_masked_udf_test(func, str_udf_data, check_dtype=False)
-
-
 @pytest.mark.parametrize(
     "data", [[1.0, 0.0, 1.5], [1, 0, 2], [True, False, True]]
 )
 @pytest.mark.parametrize("operator", [float, int, bool])
+@pytest.mark.skip("udf is not supported on mgpu cudf")
 def test_masked_udf_casting(operator, data):
     data = cudf.Series(data)
 
@@ -949,3 +782,161 @@ def test_masked_udf_casting(operator, data):
         return operator(x)
 
     run_masked_udf_series(func, data, check_dtype=False)
+
+
+# only run string udf tests if library exists and is enabled
+@pytest.mark.skipif(not _STRING_UDFS_ENABLED, reason="String UDFs not enabled")
+class TestStringUDFs:
+    def test_string_udf_len(self, str_udf_data):
+        def func(row):
+            return len(row["str_col"])
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    def test_string_udf_startswith(self, str_udf_data, substr):
+        def func(row):
+            return row["str_col"].startswith(substr)
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    def test_string_udf_endswith(self, str_udf_data, substr):
+        def func(row):
+            return row["str_col"].endswith(substr)
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    def test_string_udf_find(self, str_udf_data, substr):
+        def func(row):
+            return row["str_col"].find(substr)
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    def test_string_udf_rfind(self, str_udf_data, substr):
+        def func(row):
+            return row["str_col"].rfind(substr)
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    def test_string_udf_contains(self, str_udf_data, substr):
+        def func(row):
+            return substr in row["str_col"]
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    @pytest.mark.parametrize("other", ["cudf", "123", "", " "])
+    @pytest.mark.parametrize("cmpop", comparison_ops)
+    def test_string_udf_cmpops(self, str_udf_data, other, cmpop):
+        def func(row):
+            return cmpop(row["str_col"], other)
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    def test_string_udf_isalnum(self, str_udf_data):
+        def func(row):
+            return row["str_col"].isalnum()
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    def test_string_udf_isalpha(self, str_udf_data):
+        def func(row):
+            return row["str_col"].isalpha()
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    def test_string_udf_isdigit(self, str_udf_data):
+        def func(row):
+            return row["str_col"].isdigit()
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    def test_string_udf_isdecimal(self, str_udf_data):
+        def func(row):
+            return row["str_col"].isdecimal()
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    def test_string_udf_isupper(self, str_udf_data):
+        def func(row):
+            return row["str_col"].isupper()
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    def test_string_udf_islower(self, str_udf_data):
+        def func(row):
+            return row["str_col"].islower()
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    def test_string_udf_isspace(self, str_udf_data):
+        def func(row):
+            return row["str_col"].isspace()
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    def test_string_udf_istitle(self, str_udf_data):
+        def func(row):
+            return row["str_col"].istitle()
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    def test_string_udf_count(self, str_udf_data, substr):
+        def func(row):
+            return row["str_col"].count(substr)
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    def test_string_udf_return_string(self, str_udf_data):
+        def func(row):
+            return row["str_col"]
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    @pytest.mark.parametrize("strip_char", ["1", "a", "12", " ", "", ".", "@"])
+    def test_string_udf_strip(self, str_udf_data, strip_char):
+        def func(row):
+            return row["str_col"].strip(strip_char)
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    @pytest.mark.parametrize("strip_char", ["1", "a", "12", " ", "", ".", "@"])
+    def test_string_udf_lstrip(self, str_udf_data, strip_char):
+        def func(row):
+            return row["str_col"].lstrip(strip_char)
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    @pytest.mark.parametrize("strip_char", ["1", "a", "12", " ", "", ".", "@"])
+    def test_string_udf_rstrip(self, str_udf_data, strip_char):
+        def func(row):
+            return row["str_col"].rstrip(strip_char)
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    def test_string_udf_upper(self, str_udf_data):
+        def func(row):
+            return row["str_col"].upper()
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    def test_string_udf_lower(self, str_udf_data):
+        def func(row):
+            return row["str_col"].lower()
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    @pytest.mark.parametrize(
+        "concat_char", ["1", "a", "12", " ", "", ".", "@"]
+    )
+    def test_string_udf_concat(self, str_udf_data, concat_char):
+        def func(row):
+            return row["str_col"] + concat_char
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)
+
+    @pytest.mark.parametrize("to_replace", ["a", "1", "", "@"])
+    @pytest.mark.parametrize("replacement", ["a", "1", "", "@"])
+    def test_string_udf_replace(self, str_udf_data, to_replace, replacement):
+        def func(row):
+            return row["str_col"].replace(to_replace, replacement)
+
+        run_masked_udf_test(func, str_udf_data, check_dtype=False)

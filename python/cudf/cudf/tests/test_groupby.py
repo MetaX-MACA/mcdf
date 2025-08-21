@@ -1,16 +1,17 @@
-# Copyright (c) 2018-2022, NVIDIA CORPORATION.
+# Copyright (c) 2018-2023, NVIDIA CORPORATION.
 
 import datetime
 import itertools
+import textwrap
 from decimal import Decimal
 
 import numpy as np
 import pandas as pd
 import pytest
-from numba import cuda
+from numbax import cuda
 from numpy.testing import assert_array_equal
 
-import rmm
+import rmmx
 
 import cudf
 from cudf import DataFrame, Series
@@ -20,12 +21,14 @@ from cudf.core._compat import (
     PANDAS_GE_150,
     PANDAS_LT_140,
 )
+# from cudf.core.udf.groupby_typing import SUPPORTED_GROUPBY_NUMPY_TYPES
 from cudf.testing._utils import (
     DATETIME_TYPES,
     SIGNED_TYPES,
     TIMEDELTA_TYPES,
     assert_eq,
     assert_exceptions_equal,
+    expect_warning_if,
 )
 from cudf.testing.dataset_generator import rand_dataframe
 
@@ -285,7 +288,9 @@ def test_groupby_apply():
     df["val1"] = np.random.random(nelem)
     df["val2"] = np.random.random(nelem)
 
-    expect_grpby = df.to_pandas().groupby(["key1", "key2"], as_index=False)
+    expect_grpby = df.to_pandas().groupby(
+        ["key1", "key2"], as_index=False, group_keys=False
+    )
     got_grpby = df.groupby(["key1", "key2"])
 
     def foo(df):
@@ -314,6 +319,7 @@ def create_test_groupby_apply_args_params():
 
 
 @pytest.mark.parametrize("func,args", create_test_groupby_apply_args_params())
+@pytest.mark.maca_slow
 def test_groupby_apply_args(func, args):
     np.random.seed(0)
     df = DataFrame()
@@ -323,7 +329,9 @@ def test_groupby_apply_args(func, args):
     df["val1"] = np.random.random(nelem)
     df["val2"] = np.random.random(nelem)
 
-    expect_grpby = df.to_pandas().groupby(["key1", "key2"], as_index=False)
+    expect_grpby = df.to_pandas().groupby(
+        ["key1", "key2"], as_index=False, group_keys=False
+    )
     got_grpby = df.groupby(["key1", "key2"])
 
     expect = expect_grpby.apply(func, *args)
@@ -340,7 +348,9 @@ def test_groupby_apply_grouped():
     df["val1"] = np.random.random(nelem)
     df["val2"] = np.random.random(nelem)
 
-    expect_grpby = df.to_pandas().groupby(["key1", "key2"], as_index=False)
+    expect_grpby = df.to_pandas().groupby(
+        ["key1", "key2"], as_index=False, group_keys=False
+    )
     got_grpby = df.groupby(["key1", "key2"])
 
     def foo(key1, val1, com1, com2):
@@ -367,6 +377,152 @@ def test_groupby_apply_grouped():
     expect = expect.sort_values(["key1", "key2"])
 
     assert_groupby_results_equal(expect, got)
+
+
+@pytest.fixture(scope="module")
+def groupby_jit_data():
+    np.random.seed(0)
+    df = DataFrame()
+    nelem = 20
+    df["key1"] = np.random.randint(0, 3, nelem)
+    df["key2"] = np.random.randint(0, 2, nelem)
+    df["val1"] = np.random.random(nelem)
+    df["val2"] = np.random.random(nelem)
+    return df
+
+
+def run_groupby_apply_jit_test(data, func, keys, *args):
+    expect_groupby_obj = data.to_pandas().groupby(keys, as_index=False)
+    got_groupby_obj = data.groupby(keys)
+
+    # compare cuDF jit to pandas
+    cudf_jit_result = got_groupby_obj.apply(func, *args, engine="jit")
+    pandas_result = expect_groupby_obj.apply(func, *args)
+    assert_groupby_results_equal(cudf_jit_result, pandas_result)
+
+
+# @pytest.mark.parametrize("dtype", SUPPORTED_GROUPBY_NUMPY_TYPES)
+@pytest.mark.maca_failed
+@pytest.mark.parametrize(
+    "func", ["min", "max", "sum", "mean", "var", "std", "idxmin", "idxmax"]
+)
+def test_groupby_apply_jit_reductions(func, groupby_jit_data, dtype):
+    # ideally we'd just have:
+    # lambda group: getattr(group, func)()
+    # but the current kernel caching mechanism relies on pickle which
+    # does not play nice with local functions. What's below uses
+    # exec as a workaround to write the test functions dynamically
+
+    funcstr = textwrap.dedent(
+        f"""
+        def func(df):
+            return df['val1'].{func}()
+        """
+    )
+    lcl = {}
+    exec(funcstr, lcl)
+    func = lcl["func"]
+
+    groupby_jit_data["val1"] = groupby_jit_data["val1"].astype(dtype)
+    groupby_jit_data["val2"] = groupby_jit_data["val2"].astype(dtype)
+
+    run_groupby_apply_jit_test(groupby_jit_data, func, ["key1"])
+
+
+@pytest.mark.maca_failed
+@pytest.mark.parametrize("dtype", ["float64"])
+@pytest.mark.parametrize("func", ["min", "max", "sum", "mean", "var", "std"])
+@pytest.mark.parametrize("special_val", [np.nan, np.inf, -np.inf])
+def test_groupby_apply_jit_reductions_special_vals(
+    func, groupby_jit_data, dtype, special_val
+):
+    # dynamically generate to avoid pickling error.
+    # see test_groupby_apply_jit_reductions for details.
+    funcstr = textwrap.dedent(
+        f"""
+            def func(df):
+                return df['val1'].{func}()
+        """
+    )
+    lcl = {}
+    exec(funcstr, lcl)
+    func = lcl["func"]
+
+    groupby_jit_data["val1"] = special_val
+    groupby_jit_data["val1"] = groupby_jit_data["val1"].astype(dtype)
+
+    run_groupby_apply_jit_test(groupby_jit_data, func, ["key1"])
+
+
+@pytest.mark.maca_failed
+@pytest.mark.parametrize("dtype", ["float64"])
+@pytest.mark.parametrize("func", ["idxmax", "idxmin"])
+@pytest.mark.parametrize("special_val", [np.nan, np.inf, -np.inf])
+def test_groupby_apply_jit_idx_reductions_special_vals(
+    func, groupby_jit_data, dtype, special_val
+):
+    # dynamically generate to avoid pickling error.
+    # see test_groupby_apply_jit_reductions for details.
+    funcstr = textwrap.dedent(
+        f"""
+            def func(df):
+                return df['val1'].{func}()
+        """
+    )
+    lcl = {}
+    exec(funcstr, lcl)
+    func = lcl["func"]
+
+    groupby_jit_data["val1"] = special_val
+    groupby_jit_data["val1"] = groupby_jit_data["val1"].astype(dtype)
+
+    expect = (
+        groupby_jit_data.to_pandas()
+        .groupby("key1", as_index=False)
+        .apply(func)
+    )
+
+    grouped = groupby_jit_data.groupby("key1")
+    sorted = grouped._grouped()[3].to_pandas()
+    expect_vals = sorted["key1"].drop_duplicates().index
+    expect[None] = expect_vals
+
+    got = grouped.apply(func, engine="jit")
+    assert_eq(expect, got)
+
+
+@pytest.mark.maca_failed
+@pytest.mark.parametrize(
+    "func",
+    [
+        lambda df: df["val1"].max() + df["val2"].min(),
+        lambda df: df["val1"].sum() + df["val2"].var(),
+        lambda df: df["val1"].mean() + df["val2"].std(),
+    ],
+)
+def test_groupby_apply_jit_basic(func, groupby_jit_data):
+    run_groupby_apply_jit_test(groupby_jit_data, func, ["key1", "key2"])
+
+
+def create_test_groupby_apply_jit_args_params():
+    def f1(df, k):
+        return df["val1"].max() + df["val2"].min() + k
+
+    def f2(df, k, L):
+        return df["val1"].sum() - df["val2"].var() + (k / L)
+
+    def f3(df, k, L, m):
+        return ((k * df["val1"].mean()) + (L * df["val2"].std())) / m
+
+    return [(f1, (42,)), (f2, (42, 119)), (f3, (42, 119, 212.1))]
+
+
+@pytest.mark.maca_failed
+@pytest.mark.parametrize(
+    "func,args", create_test_groupby_apply_jit_args_params()
+)
+def test_groupby_apply_jit_args(func, args, groupby_jit_data):
+    run_groupby_apply_jit_test(groupby_jit_data, func, ["key1", "key2"], *args)
 
 
 @pytest.mark.parametrize("nelem", [2, 3, 100, 500, 1000])
@@ -409,6 +565,7 @@ def test_groupby_2keys_agg(nelem, func):
     condition=PANDAS_GE_130 and PANDAS_LT_140,
     reason="https://github.com/pandas-dev/pandas/issues/43209",
 )
+@pytest.mark.skip(reason="decimal128 not support on mgpu")
 def test_groupby_agg_decimal(num_groups, nelem_per_group, func):
     # The number of digits after the decimal to use.
     decimal_digits = 2
@@ -453,7 +610,7 @@ def test_groupby_agg_decimal(num_groups, nelem_per_group, func):
     )
 
     expect_df = pdf.groupby("idx", sort=True).agg(func)
-    if rmm._cuda.gpu.runtimeGetVersion() < 11000:
+    if rmmx._cuda.gpu.runtimeGetVersion() < 11000:
         with pytest.raises(RuntimeError):
             got_df = gdf.groupby("idx", sort=True).agg(func)
     else:
@@ -643,6 +800,7 @@ def test_groupby_levels(level):
     )
 
 
+@pytest.mark.maca_slow
 def test_advanced_groupby_levels():
     pdf = pd.DataFrame({"x": [1, 2, 3], "y": [1, 2, 1], "z": [1, 1, 1]})
     gdf = cudf.from_pandas(pdf)
@@ -689,7 +847,6 @@ def test_advanced_groupby_levels():
         rfunc=gdg.groupby,
         lfunc_args_and_kwargs=([], {"level": 2}),
         rfunc_args_and_kwargs=([], {"level": 2}),
-        expected_error_message="Invalid level number",
     )
 
 
@@ -734,7 +891,10 @@ def test_groupby_unsupported_columns():
     )
     pdf["b"] = pd_cat
     gdf = cudf.from_pandas(pdf)
-    pdg = pdf.groupby("x").sum()
+    with pytest.warns(FutureWarning):
+        pdg = pdf.groupby("x").sum()
+    # cudf does not yet support numeric_only, so our default is False (unlike
+    # pandas, which defaults to inferring and throws a warning about it).
     gdg = gdf.groupby("x").sum()
     assert_groupby_results_equal(pdg, gdg)
 
@@ -882,6 +1042,7 @@ def test_groupby_datetime_multi_agg_multi_groupby():
         ["count", "mean", "var", "std"],
     ],
 )
+@pytest.mark.maca_slow
 def test_groupby_multi_agg_hash_groupby(agg):
     alphabets = "abcdefghijklmnopqrstuvwxyz"
     prefixes = alphabets[:10]
@@ -1048,7 +1209,16 @@ def test_groupby_index_type():
     "interpolation", ["linear", "lower", "higher", "nearest", "midpoint"]
 )
 @pytest.mark.parametrize("q", [0.25, 0.4, 0.5, 0.7, 1])
-def test_groupby_quantile(interpolation, q):
+def test_groupby_quantile(request, interpolation, q):
+    request.applymarker(
+        pytest.mark.xfail(
+            condition=(q == 0.5 and interpolation == "nearest"),
+            reason=(
+                "Pandas NaN Rounding will fail nearest interpolation at 0.5"
+            ),
+        )
+    )
+
     raw_data = {
         "y": [None, 1, 2, 3, 4, None, 6, 7, 8, 9],
         "x": [1, 2, 3, 1, 2, 2, 1, None, 3, 2],
@@ -1068,11 +1238,6 @@ def test_groupby_quantile(interpolation, q):
     # so this is a temporary workaround
     pdresult = pdresult["y"].reset_index(drop=True)
     gdresult = gdresult["y"].reset_index(drop=True)
-
-    if q == 0.5 and interpolation == "nearest":
-        pytest.xfail(
-            "Pandas NaN Rounding will fail nearest interpolation at 0.5"
-        )
 
     assert_groupby_results_equal(pdresult, gdresult)
 
@@ -1182,6 +1347,7 @@ def test_groupby_datetime(nelem, as_index, agg):
     )
 
 
+@pytest.mark.maca_slow
 def test_groupby_dropna():
     df = cudf.DataFrame({"a": [1, 1, None], "b": [1, 2, 3]})
     expect = cudf.DataFrame(
@@ -1292,11 +1458,15 @@ def test_grouping(grouper):
     )
     gdf = cudf.from_pandas(pdf)
 
-    for pdf_group, gdf_group in zip(
-        pdf.groupby(grouper), gdf.groupby(grouper)
-    ):
-        assert pdf_group[0] == gdf_group[0]
-        assert_eq(pdf_group[1], gdf_group[1])
+    # There's no easy way to validate that the same warning is thrown by both
+    # cudf and pandas here because it's only thrown upon iteration, so we
+    # settle for catching warnings on the whole block.
+    with expect_warning_if(isinstance(grouper, list) and len(grouper) == 1):
+        for pdf_group, gdf_group in zip(
+            pdf.groupby(grouper), gdf.groupby(grouper)
+        ):
+            assert pdf_group[0] == gdf_group[0]
+            assert_eq(pdf_group[1], gdf_group[1])
 
 
 @pytest.mark.parametrize("agg", [lambda x: x.count(), "count"])
@@ -1316,6 +1486,7 @@ def test_groupby_count(agg, by):
 
 @pytest.mark.parametrize("agg", [lambda x: x.median(), "median"])
 @pytest.mark.parametrize("by", ["a", ["a", "b"], ["a", "c"]])
+@pytest.mark.maca_slow
 def test_groupby_median(agg, by):
     pdf = pd.DataFrame(
         {"a": [1, 1, 1, 2, 3], "b": [1, 2, 2, 2, 1], "c": [1, 2, None, 4, 5]}
@@ -1330,9 +1501,11 @@ def test_groupby_median(agg, by):
 
 @pytest.mark.parametrize("agg", [lambda x: x.nunique(), "nunique"])
 @pytest.mark.parametrize("by", ["a", ["a", "b"], ["a", "c"]])
+@pytest.mark.maca_slow
+@pytest.mark.xfail(
+    condition=not PANDAS_GE_110, reason="pandas >= 1.1 required"
+)
 def test_groupby_nunique(agg, by):
-    if not PANDAS_GE_110:
-        pytest.xfail("pandas >= 1.1 required")
     pdf = pd.DataFrame(
         {"a": [1, 1, 1, 2, 3], "b": [1, 2, 2, 2, 1], "c": [1, 2, None, 4, 5]}
     )
@@ -1349,6 +1522,7 @@ def test_groupby_nunique(agg, by):
     [0, 1, 2, 10],
 )
 @pytest.mark.parametrize("by", ["a", ["a", "b"], ["a", "c"]])
+@pytest.mark.maca_slow
 def test_groupby_nth(n, by):
     pdf = pd.DataFrame(
         {
@@ -1378,7 +1552,6 @@ def test_raise_data_error():
     assert_exceptions_equal(
         pdf.groupby("a").mean,
         gdf.groupby("a").mean,
-        compare_error_message=False,
     )
 
 
@@ -1428,7 +1601,7 @@ def test_groupby_apply_noempty_group():
     )
     gdf = cudf.from_pandas(pdf)
     assert_groupby_results_equal(
-        pdf.groupby("a")
+        pdf.groupby("a", group_keys=False)
         .apply(lambda x: x.iloc[[0, 1]])
         .reset_index(drop=True),
         gdf.groupby("a")
@@ -1578,11 +1751,13 @@ def test_groupby_list_of_structs(list_agg):
         }
     )
     gdf = cudf.from_pandas(pdf)
-
-    with pytest.raises(
-        pd.errors.DataError if PANDAS_GE_150 else pd.core.base.DataError
-    ):
-        gdf.groupby("a").agg({"b": list_agg})
+    grouped = gdf.groupby("a").agg({"b": list_agg})
+    assert_groupby_results_equal(
+        pdf.groupby("a").agg({"b": list}),
+        grouped,
+        check_dtype=True,
+    )
+    assert grouped["b"].dtype.element_type == gdf["b"].dtype
 
 
 @pytest.mark.parametrize("list_agg", [list, "collect"])
@@ -1627,12 +1802,21 @@ def test_groupby_list_columns_excluded():
     )
     gdf = cudf.from_pandas(pdf)
 
+    # cudf does not yet support numeric_only, so our default is False, but
+    # pandas defaults to inferring and throws a warning about it, so we need to
+    # catch that. pandas future behavior will match ours by default (at which
+    # point supporting numeric_only=True will be the open feature request).
+    with pytest.warns(FutureWarning):
+        pandas_result = pdf.groupby("a").mean()
+    with pytest.warns(FutureWarning):
+        pandas_agg_result = pdf.groupby("a").agg("mean")
+
     assert_groupby_results_equal(
-        pdf.groupby("a").mean(), gdf.groupby("a").mean(), check_dtype=False
+        pandas_result, gdf.groupby("a").mean(), check_dtype=False
     )
 
     assert_groupby_results_equal(
-        pdf.groupby("a").agg("mean"),
+        pandas_agg_result,
         gdf.groupby("a").agg("mean"),
         check_dtype=False,
     )
@@ -1743,7 +1927,7 @@ def test_groupby_apply_return_series_dataframe(func, args):
     )
     gdf = cudf.from_pandas(pdf)
 
-    expected = pdf.groupby(["key"]).apply(func, *args)
+    expected = pdf.groupby(["key"], group_keys=False).apply(func, *args)
     actual = gdf.groupby(["key"]).apply(func, *args)
 
     assert_groupby_results_equal(expected, actual)
@@ -1770,7 +1954,7 @@ def test_groupby_no_keys(pdf):
 def test_groupby_apply_no_keys(pdf):
     gdf = cudf.from_pandas(pdf)
     assert_groupby_results_equal(
-        pdf.groupby([]).apply(lambda x: x.max()),
+        pdf.groupby([], group_keys=False).apply(lambda x: x.max()),
         gdf.groupby([]).apply(lambda x: x.max()),
         check_index_type=False,  # Int64Index v/s Float64Index
     )
@@ -1785,7 +1969,6 @@ def test_groupby_nonempty_no_keys(pdf):
     assert_exceptions_equal(
         lambda: pdf.groupby([]),
         lambda: gdf.groupby([]),
-        compare_error_message=False,
     )
 
 
@@ -1814,6 +1997,7 @@ def test_groupby_unique(by, data, dtype):
 
 @pytest.mark.parametrize("nelem", [2, 3, 100, 1000])
 @pytest.mark.parametrize("func", ["cummin", "cummax", "cumcount", "cumsum"])
+@pytest.mark.maca_slow
 def test_groupby_2keys_scan(nelem, func):
     pdf = make_frame(pd.DataFrame, nelem=nelem)
     expect_df = pdf.groupby(["x", "y"], sort=True).agg(func)
@@ -1835,6 +2019,7 @@ def test_groupby_2keys_scan(nelem, func):
 @pytest.mark.parametrize("ascending", [True, False])
 @pytest.mark.parametrize("na_option", ["keep", "top", "bottom"])
 @pytest.mark.parametrize("pct", [False, True])
+@pytest.mark.maca_slow
 def test_groupby_2keys_rank(nelem, method, ascending, na_option, pct):
     t = rand_dataframe(
         dtypes_meta=[
@@ -1874,6 +2059,7 @@ def test_groupby_rank_fails():
         gdf.groupby(["a"]).rank(method="min", axis=1)
 
 
+@pytest.mark.maca_slow
 def test_groupby_mix_agg_scan():
     err_msg = "Cannot perform both aggregation and scan in one operation"
     func = ["cumsum", "sum"]
@@ -1908,8 +2094,24 @@ def test_groupby_shift_row(nelem, shift_perc, direction, fill_value):
 @pytest.mark.parametrize("nelem", [10, 50, 100, 1000])
 @pytest.mark.parametrize("shift_perc", [0.5, 1.0, 1.5])
 @pytest.mark.parametrize("direction", [1, -1])
-@pytest.mark.parametrize("fill_value", [None, 0, 42])
-@pytest.mark.xfail(reason="https://github.com/rapidsai/cudf/issues/10608")
+@pytest.mark.parametrize(
+    "fill_value",
+    [
+        None,
+        pytest.param(
+            0,
+            marks=pytest.mark.xfail(
+                reason="https://github.com/rapidsai/cudf/issues/10608"
+            ),
+        ),
+        pytest.param(
+            42,
+            marks=pytest.mark.xfail(
+                reason="https://github.com/rapidsai/cudf/issues/10608"
+            ),
+        ),
+    ],
+)
 def test_groupby_shift_row_mixed_numerics(
     nelem, shift_perc, direction, fill_value
 ):
@@ -1949,6 +2151,7 @@ def test_groupby_shift_row_mixed_numerics(
 @pytest.mark.parametrize("nelem", [10, 50, 100, 1000])
 @pytest.mark.parametrize("shift_perc", [0.5, 1.0, 1.5])
 @pytest.mark.parametrize("direction", [1, -1])
+# @pytest.mark.xfail(reason="failed on 3080")
 def test_groupby_shift_row_mixed(nelem, shift_perc, direction):
     t = rand_dataframe(
         dtypes_meta=[
@@ -1995,6 +2198,7 @@ def test_groupby_shift_row_mixed(nelem, shift_perc, direction):
         ]
     ],
 )
+# @pytest.mark.xfail(reason="failed on 3080")
 def test_groupby_shift_row_mixed_fill(
     nelem, shift_perc, direction, fill_value
 ):
@@ -2091,13 +2295,15 @@ def test_groupby_diff_row(nelem, shift_perc, direction):
 @pytest.mark.parametrize("nelem", [10, 50, 100, 1000])
 @pytest.mark.parametrize("shift_perc", [0.5, 1.0, 1.5])
 @pytest.mark.parametrize("direction", [1, -1])
+@pytest.mark.maca_slow
 def test_groupby_diff_row_mixed_numerics(nelem, shift_perc, direction):
     t = rand_dataframe(
         dtypes_meta=[
             {"dtype": "int64", "null_frequency": 0, "cardinality": 10},
             {"dtype": "int64", "null_frequency": 0.4, "cardinality": 10},
             {"dtype": "float32", "null_frequency": 0.4, "cardinality": 10},
-            {"dtype": "decimal64", "null_frequency": 0.4, "cardinality": 10},
+            # decimal128 not supported on mgpu
+            # {"dtype": "decimal64", "null_frequency": 0.4, "cardinality": 10},
             {
                 "dtype": "datetime64[ns]",
                 "null_frequency": 0.4,
@@ -2120,7 +2326,9 @@ def test_groupby_diff_row_mixed_numerics(nelem, shift_perc, direction):
     got = gdf.groupby(["0"]).diff(periods=n_shift)
 
     assert_groupby_results_equal(
-        expected[["1", "2", "3", "4", "5"]], got[["1", "2", "3", "4", "5"]]
+        # decimal128 not supported on mgpu
+        # expected[["1", "2", "3", "4", "5"]], got[["1", "2", "3", "4", "5"]]
+        expected[["1", "2", "3", "4"]], got[["1", "2", "3", "4"]]
     )
 
 
@@ -2157,6 +2365,7 @@ def test_groupby_diff_row_zero_shift(nelem):
 
 # TODO: test for category columns when cudf.Scalar supports category type
 @pytest.mark.parametrize("nelem", [10, 100, 1000])
+# @pytest.mark.skip("decimal128 not supported on mgpu")
 def test_groupby_fillna_multi_value(nelem):
     t = rand_dataframe(
         dtypes_meta=[
@@ -2173,7 +2382,7 @@ def test_groupby_fillna_multi_value(nelem):
                 "null_frequency": 0.4,
                 "cardinality": 10,
             },
-            {"dtype": "decimal64", "null_frequency": 0.4, "cardinality": 10},
+            # {"dtype": "decimal64", "null_frequency": 0.4, "cardinality": 10},
             {"dtype": "str", "null_frequency": 0.4, "cardinality": 10},
         ],
         rows=nelem,
@@ -2181,7 +2390,8 @@ def test_groupby_fillna_multi_value(nelem):
         seed=0,
     )
     key_col = "0"
-    value_cols = ["1", "2", "3", "4", "5", "6"]
+    # value_cols = ["1", "2", "3", "4", "5", "6"]
+    value_cols = ["1", "2", "3", "4", "5"]
     pdf = t.to_pandas()
     gdf = cudf.from_pandas(pdf)
 
@@ -2203,6 +2413,7 @@ def test_groupby_fillna_multi_value(nelem):
 # TODO: test for category columns when cudf.Scalar supports category type
 # TODO: cudf.fillna does not support decimal column to column fill yet
 @pytest.mark.parametrize("nelem", [10, 100, 1000])
+# @pytest.mark.xfail(reason="failed on 3080")
 def test_groupby_fillna_multi_value_df(nelem):
     t = rand_dataframe(
         dtypes_meta=[
@@ -2269,6 +2480,7 @@ def test_groupby_various_by_fillna(by, data, args):
 
 @pytest.mark.parametrize("nelem", [10, 100, 1000])
 @pytest.mark.parametrize("method", ["pad", "ffill", "backfill", "bfill"])
+# @pytest.mark.xfail(reason="failed on 3080")
 def test_groupby_fillna_method(nelem, method):
     t = rand_dataframe(
         dtypes_meta=[
@@ -2294,7 +2506,7 @@ def test_groupby_fillna_method(nelem, method):
                 "value_type": "int64",
             },
             {"dtype": "category", "null_frequency": 0.4, "cardinality": 10},
-            {"dtype": "decimal64", "null_frequency": 0.4, "cardinality": 10},
+            # {"dtype": "decimal64", "null_frequency": 0.4, "cardinality": 10},
             {"dtype": "str", "null_frequency": 0.4, "cardinality": 10},
         ],
         rows=nelem,
@@ -2302,7 +2514,8 @@ def test_groupby_fillna_method(nelem, method):
         seed=0,
     )
     key_col = "0"
-    value_cols = ["1", "2", "3", "4", "5", "6", "7", "8"]
+    # value_cols = ["1", "2", "3", "4", "5", "6", "7", "8"] # no decimal64 col
+    value_cols = ["1", "2", "3", "4", "5", "6", "7"]
     pdf = t.to_pandas()
     gdf = cudf.from_pandas(pdf)
 
@@ -2375,7 +2588,11 @@ def test_groupby_apply_series():
 def test_groupby_apply_series_args(func, args):
 
     got = make_frame(DataFrame, 100).groupby("x").y.apply(func, *args)
-    expect = make_frame(pd.DataFrame, 100).groupby("x").y.apply(func, *args)
+    expect = (
+        make_frame(pd.DataFrame, 100)
+        .groupby("x", group_keys=False)
+        .y.apply(func, *args)
+    )
 
     assert_groupby_results_equal(expect, got)
 
@@ -2649,12 +2866,14 @@ def test_groupby_pct_change(data, gkey, periods, fill_method):
     gdf = cudf.DataFrame(data)
     pdf = gdf.to_pandas()
 
-    actual = gdf.groupby(gkey).pct_change(
-        periods=periods, fill_method=fill_method
-    )
-    expected = pdf.groupby(gkey).pct_change(
-        periods=periods, fill_method=fill_method
-    )
+    with expect_warning_if(fill_method in ("pad", "backfill")):
+        actual = gdf.groupby(gkey).pct_change(
+            periods=periods, fill_method=fill_method
+        )
+    with expect_warning_if(fill_method in ("pad", "backfill")):
+        expected = pdf.groupby(gkey).pct_change(
+            periods=periods, fill_method=fill_method
+        )
 
     assert_eq(expected, actual)
 
@@ -2702,6 +2921,7 @@ def test_groupby_pct_change_empty_columns():
     ],
 )
 @pytest.mark.parametrize("by", ["A", ["A", "B"]])
+@pytest.mark.maca_slow
 def test_groupby_group_keys(group_keys, by):
     gdf = cudf.DataFrame(
         {

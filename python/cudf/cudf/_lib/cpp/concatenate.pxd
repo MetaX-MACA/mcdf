@@ -3,7 +3,7 @@
 from libcpp.memory cimport unique_ptr
 from libcpp.vector cimport vector
 
-from rmm._lib.device_buffer cimport device_buffer
+from rmmx._lib.device_buffer cimport device_buffer
 
 from cudf._lib.cpp.column.column cimport column, column_view
 from cudf._lib.cpp.table.table cimport table, table_view

@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -30,10 +34,18 @@
 
 namespace cudf {
 namespace detail {
+#ifdef MGPU_BUILD
+// issue-12493 mgpu use 64 per warp
+/**
+ * @brief Size of a warp in a MGPU kernel.
+ */
+static constexpr size_type warp_size{64};
+#else
 /**
  * @brief Size of a warp in a CUDA kernel.
  */
 static constexpr size_type warp_size{32};
+#endif
 
 /**
  * @brief A kernel grid configuration construction gadget for simple

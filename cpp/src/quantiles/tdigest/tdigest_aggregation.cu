@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2021-2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2021-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -69,7 +73,12 @@ template <typename T>
 struct make_centroid {
   column_device_view const col;
 
-  centroid operator() __device__(size_type index) const
+#ifdef MGPU_BUILD
+  // issue-12073 order of 'device' and 'operator' support not ok.
+  centroid __host__ __device__ operator() (size_type index) const
+#else
+  centroid __device__ operator() (size_type index) const
+#endif
   {
     auto const is_valid = col.is_valid(index);
     auto const mean     = is_valid ? static_cast<double>(col.element<T>(index)) : 0.0;
@@ -84,7 +93,9 @@ template <typename T>
 struct make_centroid_no_nulls {
   column_device_view const col;
 
-  centroid operator() __device__(size_type index) const
+  // issue-12073 order of 'device' and 'operator' support not ok.
+    //  issue-11483 not fixed now. add __host __ temp for build
+  centroid __host__ __device__ operator()(size_type index) const
   {
     return {static_cast<double>(col.element<T>(index)), 1.0, true};
   }
@@ -95,12 +106,18 @@ struct make_weighted_centroid {
   double const* mean;
   double const* weight;
 
-  centroid operator() __device__(size_type index) { return {mean[index], weight[index], true}; }
+#ifdef MGPU_BUILD
+  // issue-12073 order of 'device' and 'operator' support not ok.
+  centroid __host__ __device__ operator()(size_type index) { return {mean[index], weight[index], true}; }
+#else
+  centroid __device__ operator()(size_type index) { return {mean[index], weight[index], true}; }
+#endif
 };
 
 // merge two centroids
 struct merge_centroids {
-  centroid operator() __device__(centroid const& lhs, centroid const& rhs) const
+  // issue-12073 order of 'device' and 'operator' support not ok.
+  centroid __device__ operator()(centroid const& lhs, centroid const& rhs) const
   {
     bool const lhs_valid = thrust::get<2>(lhs);
     bool const rhs_valid = thrust::get<2>(rhs);
@@ -129,7 +146,8 @@ struct merge_centroids {
 struct nearest_value_scalar_weights_grouped {
   offset_type const* group_offsets;
 
-  thrust::pair<double, int> operator() __device__(double next_limit, size_type group_index) const
+  // issue-12073 order of 'device' and 'operator' support not ok.
+  thrust::pair<double, int> __device__ operator()(double next_limit, size_type group_index) const
   {
     double const f                   = floor(next_limit);
     auto const relative_weight_index = max(0, static_cast<int>(next_limit) - 1);
@@ -150,7 +168,8 @@ struct nearest_value_scalar_weights_grouped {
 struct nearest_value_scalar_weights {
   size_type const input_size;
 
-  thrust::pair<double, int> operator() __device__(double next_limit, size_type) const
+  // issue-12073 order of 'device' and 'operator' support not ok.
+  thrust::pair<double, int> __device__ operator()(double next_limit, size_type) const
   {
     double const f                   = floor(next_limit);
     auto const relative_weight_index = max(0, static_cast<int>(next_limit) - 1);
@@ -170,7 +189,8 @@ struct nearest_value_centroid_weights {
   GroupOffsetsIter outer_offsets;    // groups
   offset_type const* inner_offsets;  // tdigests within a group
 
-  thrust::pair<double, int> operator() __device__(double next_limit, size_type group_index) const
+  // issue-12073 order of 'device' and 'operator' support not ok.
+  thrust::pair<double, int> __device__ operator()(double next_limit, size_type group_index) const
   {
     auto const tdigest_begin = outer_offsets[group_index];
     auto const tdigest_end   = outer_offsets[group_index + 1];
@@ -202,7 +222,8 @@ struct nearest_value_centroid_weights {
 struct cumulative_scalar_weight_grouped {
   cudf::device_span<size_type const> group_offsets;
   cudf::device_span<size_type const> group_labels;
-  std::tuple<size_type, size_type, double> operator() __device__(size_type value_index) const
+  // issue-12073 order of 'device' and 'operator' support not ok.
+  std::tuple<size_type, size_type, double> __device__ operator()(size_type value_index) const
   {
     auto const group_index          = group_labels[value_index];
     auto const relative_value_index = value_index - group_offsets[group_index];
@@ -218,7 +239,8 @@ struct cumulative_scalar_weight_grouped {
  * the cumulative weight for a given value index I is simply I+1.
  */
 struct cumulative_scalar_weight {
-  std::tuple<size_type, size_type, double> operator() __device__(size_type value_index) const
+  // issue-12073 order of 'device' and 'operator' support not ok.
+  std::tuple<size_type, size_type, double> __device__ operator()(size_type value_index) const
   {
     return {0, value_index, value_index + 1};
   }
@@ -237,7 +259,8 @@ struct cumulative_centroid_weight {
   GroupOffsetsIter outer_offsets;                      // groups
   cudf::device_span<offset_type const> inner_offsets;  // tdigests with a group
 
-  std::tuple<size_type, size_type, double> operator() __device__(size_type value_index) const
+  // issue-12073 order of 'device' and 'operator' support not ok.
+  std::tuple<size_type, size_type, double> __device__ operator()(size_type value_index) const
   {
     auto const tdigest_index =
       static_cast<size_type>(
@@ -300,7 +323,12 @@ struct centroid_group_info {
 };
 
 struct tdigest_min {
+    //  issue-11483 not fixed now. add __host __ temp for build
+#ifdef MGPU_BUILD
+  __host__ __device__ double operator()(thrust::tuple<double, size_type> const& t) const
+#else
   __device__ double operator()(thrust::tuple<double, size_type> const& t) const
+#endif
   {
     auto const min  = thrust::get<0>(t);
     auto const size = thrust::get<1>(t);
@@ -309,7 +337,12 @@ struct tdigest_min {
 };
 
 struct tdigest_max {
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ double operator()(thrust::tuple<double, size_type> const& t) const
+#else
   __device__ double operator()(thrust::tuple<double, size_type> const& t) const
+#endif
   {
     auto const max  = thrust::get<0>(t);
     auto const size = thrust::get<1>(t);
@@ -967,7 +1000,12 @@ struct group_num_weights_func {
   GroupOffsetsIter outer_offsets;
   size_type const* inner_offsets;
 
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ size_type operator()(size_type group_index)
+#else
   __device__ size_type operator()(size_type group_index)
+#endif
   {
     auto const tdigest_begin = outer_offsets[group_index];
     auto const tdigest_end   = outer_offsets[group_index + 1];
@@ -987,7 +1025,12 @@ struct group_key_func {
   size_type const* inner_offsets;
   size_type num_inner_offsets;
 
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ size_type operator()(size_type index)
+#else
   __device__ size_type operator()(size_type index)
+#endif
   {
     // what -original- tdigest index this absolute index corresponds to
     auto const iter = thrust::prev(
@@ -1022,7 +1065,7 @@ std::unique_ptr<column> merge_tdigests(tdigest_column_view const& tdv,
   cudaMemcpyAsync(h_inner_offsets.data(),
                   tdigest_offsets.begin<offset_type>(),
                   sizeof(offset_type) * tdigest_offsets.size(),
-                  cudaMemcpyDeviceToHost,
+                  cudaMemcpyDefault,
                   stream);
 
   stream.synchronize();
@@ -1196,7 +1239,8 @@ std::unique_ptr<scalar> reduce_tdigest(column_view const& col,
   // since this isn't coming out of a groupby, we need to sort the inputs in ascending
   // order with nulls at the end.
   table_view t({col});
-  auto sorted = cudf::detail::sort(t, {order::ASCENDING}, {null_order::AFTER}, stream);
+  auto sorted = cudf::detail::sort(
+    t, {order::ASCENDING}, {null_order::AFTER}, stream, rmm::mr::get_current_device_resource());
 
   auto const delta = max_centroids;
   return cudf::type_dispatcher(
@@ -1273,7 +1317,7 @@ std::unique_ptr<column> group_merge_tdigest(column_view const& input,
   cudaMemcpyAsync(h_group_offsets.data(),
                   group_offsets.begin(),
                   sizeof(size_type) * group_offsets.size(),
-                  cudaMemcpyDeviceToHost,
+                  cudaMemcpyDefault,
                   stream);
 
   return merge_tdigests(tdv,

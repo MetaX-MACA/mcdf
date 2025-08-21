@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -53,12 +57,20 @@ __global__ void valid_if_kernel(
   thread_index_type const stride = blockDim.x * gridDim.x;
   size_type warp_valid_count{0};
 
+#ifdef MGPU_BUILD
+  auto active_mask = __ballot_sync(0xFFFF'FFFF'FFFF'FFFFull, i < size);
+#else
   auto active_mask = __ballot_sync(0xFFFF'FFFFu, i < size);
+#endif
   while (i < size) {
     bitmask_type ballot = __ballot_sync(active_mask, p(*(begin + i)));
     if (lane_id == leader_lane) {
       output[cudf::word_index(i)] = ballot;
+#ifdef MGPU_BUILD
+      warp_valid_count += __popcll(ballot);
+#else
       warp_valid_count += __popc(ballot);
+#endif
     }
     i += stride;
     active_mask = __ballot_sync(active_mask, i < size);
@@ -173,12 +185,20 @@ __global__ void valid_if_n_kernel(InputIterator1 begin1,
       auto const arg_1         = *(begin1 + mask_idx);
       auto const arg_2         = *(begin2 + thread_idx);
       auto const bit_is_valid  = thread_active && p(arg_1, arg_2);
+#ifdef MGPU_BUILD
+      auto const warp_validity = __ballot_sync(0xffff'ffff'ffff'ffffull, bit_is_valid);
+#else
       auto const warp_validity = __ballot_sync(0xffff'ffffu, bit_is_valid);
+#endif
       auto const mask_idx      = word_index(thread_idx);
 
       if (thread_active && threadIdx.x % warp_size == 0) { mask[mask_idx] = warp_validity; }
 
+#ifdef MGPU_BUILD
+      warp_valid_count += __popcll(warp_validity);
+#else
       warp_valid_count += __popc(warp_validity);
+#endif
       block_offset += blockDim.x * gridDim.x;
     }
 

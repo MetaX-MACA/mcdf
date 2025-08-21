@@ -1,4 +1,4 @@
-# Copyright (c) 2021-2022, NVIDIA CORPORATION.
+# Copyright (c) 2021-2023, NVIDIA CORPORATION.
 
 from typing import Any, Tuple
 
@@ -40,8 +40,8 @@ def assert_buffer_equal(buffer_and_dtype: Tuple[_CuDFBuffer, Any], cudfcol):
     )
 
     if dtype[0] != _DtypeKind.BOOL:
-        array_from_dlpack = cp.fromDlpack(buf.__dlpack__()).get()
-        col_array = cp.asarray(cudfcol.data_array_view).get()
+        array_from_dlpack = cp.from_dlpack(buf.__dlpack__()).get()
+        col_array = cp.asarray(cudfcol.data_array_view(mode="read")).get()
         assert_eq(
             array_from_dlpack[non_null_idxs.to_numpy()].flatten(),
             col_array[non_null_idxs.to_numpy()].flatten(),
@@ -148,6 +148,7 @@ def test_categorical_dtype():
     assert_from_dataframe_equals(cdf.__dataframe__(allow_copy=True))
 
 
+@pytest.mark.maca_failed
 def test_bool_dtype():
     data_bool = dict(a=[True, True, False], b=[False, True, False])
     assert_df_unique_dtype_cols(data_bool)
@@ -157,7 +158,7 @@ def test_string_dtype():
     data_string = dict(a=["a", "b", "cdef", "", "g"])
     assert_df_unique_dtype_cols(data_string)
 
-
+@pytest.mark.maca_failed
 def test_mixed_dtype():
     data_mixed = dict(
         int=[1, 2, 3],
@@ -202,7 +203,7 @@ def test_NA_categorical_dtype():
     assert_from_dataframe_equals(df.__dataframe__(allow_copy=False))
     assert_from_dataframe_equals(df.__dataframe__(allow_copy=True))
 
-
+@pytest.mark.maca_failed
 def test_NA_bool_dtype():
     data_bool = dict(a=[None, True, False], b=[False, None, None])
     assert_df_unique_dtype_cols(data_bool)
@@ -222,7 +223,7 @@ def test_NA_string_dtype():
     assert_from_dataframe_equals(df.__dataframe__(allow_copy=False))
     assert_from_dataframe_equals(df.__dataframe__(allow_copy=True))
 
-
+@pytest.mark.maca_failed
 def test_NA_mixed_dtype():
     data_mixed = dict(
         int=[1, None, 2, 3, 1000],

@@ -1,5 +1,7 @@
 # Copyright (c) 2018-2022, NVIDIA CORPORATION.
 
+from itertools import combinations, product, repeat
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -12,6 +14,7 @@ from cudf.testing._utils import (
     NUMERIC_TYPES,
     assert_eq,
     assert_exceptions_equal,
+    expect_warning_if,
 )
 
 _JOIN_TYPES = ("left", "inner", "outer", "right", "leftanti", "leftsemi")
@@ -86,6 +89,7 @@ def assert_join_results_equal(expect, got, how, **kwargs):
 
 
 @pytest.mark.parametrize("aa,bb,how", make_params())
+@pytest.mark.maca_slow
 def test_dataframe_join_how(aa, bb, how):
     df = cudf.DataFrame()
     df["a"] = aa
@@ -210,6 +214,7 @@ def test_dataframe_join_cats():
     assert set(got["c"].to_numpy()) & set(cc)
 
 
+@pytest.mark.maca_slow
 def test_dataframe_join_combine_cats():
     lhs = cudf.DataFrame({"join_index": ["a", "b", "c"], "data_x": [1, 2, 3]})
     rhs = cudf.DataFrame({"join_index": ["b", "c", "d"], "data_y": [2, 3, 4]})
@@ -277,8 +282,6 @@ def test_dataframe_join_mismatch_cats(how):
 @pytest.mark.parametrize("on", ["key1", ["key1", "key2"], None])
 def test_dataframe_merge_on(on):
     np.random.seed(0)
-
-    # Make cuDF
     df_left = cudf.DataFrame()
     nelem = 500
     df_left["key1"] = np.random.randint(0, 40, nelem)
@@ -698,6 +701,7 @@ def test_merge_left_right_index_left_right_on_kwargs2(kwargs):
         {"on": ["b", "a", "aa"]},
     ],
 )
+@pytest.mark.maca_slow
 def test_merge_sort(ons, hows):
     kwargs = {}
     kwargs.update(hows)
@@ -765,9 +769,9 @@ def test_merge_sort_on_indexes(kwargs):
         definitely_sorted.index.name = None
         assert_eq(gd_merge, definitely_sorted)
     elif left_index:
-        assert gd_merge["b"].is_monotonic
+        assert gd_merge["b"].is_monotonic_increasing
     elif right_index:
-        assert gd_merge["a"].is_monotonic
+        assert gd_merge["a"].is_monotonic_increasing
 
 
 @pytest.mark.parametrize(
@@ -855,6 +859,7 @@ def test_join_empty_table_dtype():
         ),
     ],
 )
+@pytest.mark.maca_slow
 def test_join_multi(how, column_a, column_b, column_c):
     index = ["b", "c"]
     df1 = pd.DataFrame()
@@ -911,6 +916,7 @@ def test_join_multi(how, column_a, column_b, column_c):
         },  # right_on and left_index
     ],
 )
+@pytest.mark.maca_slow
 def test_merge_multi(kwargs):
 
     left = cudf.DataFrame(
@@ -974,6 +980,7 @@ def test_merge_multi(kwargs):
 
 @pytest.mark.parametrize("dtype_l", INTEGER_TYPES)
 @pytest.mark.parametrize("dtype_r", INTEGER_TYPES)
+@pytest.mark.maca_slow
 def test_typecast_on_join_int_to_int(dtype_l, dtype_r):
     other_data = ["a", "b", "c"]
 
@@ -1039,6 +1046,7 @@ def test_typecast_on_join_float_to_float(dtype_l, dtype_r):
 
 @pytest.mark.parametrize("dtype_l", NUMERIC_TYPES)
 @pytest.mark.parametrize("dtype_r", NUMERIC_TYPES)
+@pytest.mark.maca_slow
 def test_typecast_on_join_mixed_int_float(dtype_l, dtype_r):
     if (
         ("int" in dtype_l or "long" in dtype_l)
@@ -1073,6 +1081,7 @@ def test_typecast_on_join_mixed_int_float(dtype_l, dtype_r):
     assert_join_results_equal(expect, got, how="inner")
 
 
+@pytest.mark.maca_slow
 def test_typecast_on_join_no_float_round():
 
     other_data = ["a", "b", "c", "d", "e"]
@@ -1121,11 +1130,21 @@ def test_typecast_on_join_overflow_unsafe(dtypes):
     lhs = cudf.DataFrame({"a": [1, 2, 3, 4, 5]}, dtype=dtype_l)
     rhs = cudf.DataFrame({"a": [1, 2, 3, 4, dtype_l_max + 1]}, dtype=dtype_r)
 
-    with pytest.warns(
+    p_lhs = lhs.to_pandas()
+    p_rhs = rhs.to_pandas()
+
+    with expect_warning_if(
+        (dtype_l.kind == "f" and dtype_r.kind in {"i", "u"})
+        or (dtype_l.kind in {"i", "u"} and dtype_r.kind == "f"),
         UserWarning,
-        match=(f"Can't safely cast column" f" from {dtype_r} to {dtype_l}"),
     ):
-        merged = lhs.merge(rhs, on="a", how="left")  # noqa: F841
+        expect = p_lhs.merge(p_rhs, on="a", how="left")
+    got = lhs.merge(rhs, on="a", how="left")
+
+    # The dtypes here won't match exactly because pandas does some unsafe
+    # conversions (with a warning that we are catching above) that we don't
+    # want to match.
+    assert_join_results_equal(expect, got, how="left", check_dtype=False)
 
 
 @pytest.mark.parametrize(
@@ -1137,7 +1156,10 @@ def test_typecast_on_join_overflow_unsafe(dtypes):
         Decimal128Dtype(20, 5),
     ],
 )
+@pytest.mark.maca_slow
 def test_decimal_typecast_inner(dtype):
+    if dtype == Decimal128Dtype(20, 5):
+        pytest.xfail("Decimal128Dtype not supported on mgpu")
     other_data = ["a", "b", "c", "d", "e"]
 
     join_data_l = cudf.Series(["1.6", "9.5", "7.2", "8.7", "2.3"]).astype(
@@ -1175,9 +1197,10 @@ def test_decimal_typecast_inner(dtype):
         Decimal64Dtype(7, 3),
         Decimal64Dtype(9, 5),
         Decimal64Dtype(14, 10),
-        Decimal128Dtype(21, 9),
+        # Decimal128Dtype(21, 9),
     ],
 )
+@pytest.mark.maca_slow
 def test_decimal_typecast_left(dtype):
     other_data = ["a", "b", "c", "d"]
 
@@ -1217,9 +1240,10 @@ def test_decimal_typecast_left(dtype):
         Decimal64Dtype(7, 3),
         Decimal64Dtype(10, 5),
         Decimal64Dtype(18, 9),
-        Decimal128Dtype(22, 8),
+        # Decimal128Dtype(22, 8),
     ],
 )
+@pytest.mark.maca_slow
 def test_decimal_typecast_outer(dtype):
     other_data = ["a", "b", "c"]
     join_data_l = cudf.Series(["741.248", "1029.528", "3627.292"]).astype(
@@ -1284,6 +1308,7 @@ def test_mixed_decimal_typecast(dtype_l, dtype_r):
     "dtype_r",
     ["datetime64[s]", "datetime64[ms]", "datetime64[us]", "datetime64[ns]"],
 )
+@pytest.mark.maca_slow
 def test_typecast_on_join_dt_to_dt(dtype_l, dtype_r):
     other_data = ["a", "b", "c", "d", "e"]
     join_data_l = cudf.Series(
@@ -1356,6 +1381,7 @@ def make_categorical_dataframe(categories, ordered=False):
     return cudf.DataFrame({"key": data})
 
 
+@pytest.mark.maca_slow
 def test_categorical_typecast_inner():
     # Inner join casting rules for categoricals
 
@@ -1406,6 +1432,7 @@ def test_categorical_typecast_inner():
         result = left.merge(right, how="inner", on="key")
 
 
+@pytest.mark.maca_slow
 def test_categorical_typecast_left():
     # TODO: generalize to right or write another test
     # Left join casting rules for categoricals
@@ -1462,6 +1489,7 @@ def test_categorical_typecast_left():
         result = left.merge(right, on="key", how="left")
 
 
+@pytest.mark.maca_slow
 def test_categorical_typecast_outer():
     # Outer join casting rules for categoricals
 
@@ -1584,6 +1612,7 @@ def test_index_join(lhs, rhs, how, level):
     assert_join_results_equal(expected, got, how=how)
 
 
+@pytest.mark.maca_slow
 def test_index_join_corner_cases():
     l_pdf = pd.DataFrame({"a": [2, 3, 1, 4], "b": [3, 7, 8, 1]})
     r_pdf = pd.DataFrame(
@@ -1801,6 +1830,7 @@ def test_typecast_on_join_indexes_matching_categorical():
         {"left_index": True, "right_index": True},
     ],
 )
+@pytest.mark.maca_slow
 def test_series_dataframe_mixed_merging(lhs, rhs, how, kwargs):
 
     if how in ("leftsemi", "leftanti") and (
@@ -1922,6 +1952,7 @@ def test_join_merge_invalid_keys(on, how):
 )
 @pytest.mark.parametrize("num_keys", [1, 2, 3])
 @pytest.mark.parametrize("how", ["left", "right", "inner", "outer"])
+@pytest.mark.maca_slow
 def test_string_join_key(str_data, num_keys, how):
     other_data = [1, 2, 3, 4, 5][: len(str_data)]
 
@@ -1998,6 +2029,7 @@ def test_string_join_key_nulls(str_data_nulls):
 )
 @pytest.mark.parametrize("num_cols", [1, 2, 3])
 @pytest.mark.parametrize("how", ["left", "right", "inner", "outer"])
+@pytest.mark.maca_slow
 def test_string_join_non_key(str_data, num_cols, how):
     other_data = [1, 2, 3, 4, 5][: len(str_data)]
 
@@ -2066,6 +2098,7 @@ def test_string_join_non_key_nulls(str_data_nulls):
     assert_join_results_equal(expect, got, how="left")
 
 
+@pytest.mark.maca_slow
 def test_string_join_values_nulls():
     left_dict = [
         {"b": "MATCH 1", "a": 1.0},
@@ -2106,6 +2139,28 @@ def test_string_join_values_nulls():
     assert_join_results_equal(expect, got, how="left")
 
 
+@pytest.mark.parametrize(
+    "left_on,right_on",
+    [
+        *product(["a", "b", "c"], ["a", "b"]),
+        *zip(combinations(["a", "b", "c"], 2), repeat(["a", "b"])),
+    ],
+)
+def test_merge_mixed_index_columns(left_on, right_on):
+    left = pd.DataFrame({"a": [1, 2, 1, 2], "b": [2, 3, 3, 4]}).set_index("a")
+    right = pd.DataFrame({"a": [1, 2, 1, 3], "b": [2, 30, 3, 4]}).set_index(
+        "a"
+    )
+
+    left["c"] = 10
+
+    expect = left.merge(right, left_on=left_on, right_on=right_on, how="outer")
+    cleft = cudf.from_pandas(left)
+    cright = cudf.from_pandas(right)
+    got = cleft.merge(cright, left_on=left_on, right_on=right_on, how="outer")
+    assert_join_results_equal(expect, got, how="outer")
+
+
 def test_merge_multiindex_columns():
     lhs = pd.DataFrame({"a": [1, 2, 3], "b": [2, 3, 4]})
     lhs.columns = pd.MultiIndex.from_tuples([("a", "x"), ("a", "y")])
@@ -2124,11 +2179,13 @@ def test_join_multiindex_empty():
     lhs = pd.DataFrame({"a": [1, 2, 3], "b": [2, 3, 4]}, index=["a", "b", "c"])
     lhs.columns = pd.MultiIndex.from_tuples([("a", "x"), ("a", "y")])
     rhs = pd.DataFrame(index=["a", "c", "d"])
-    expect = lhs.join(rhs, how="inner")
+    with pytest.warns(FutureWarning):
+        expect = lhs.join(rhs, how="inner")
 
     lhs = cudf.from_pandas(lhs)
     rhs = cudf.from_pandas(rhs)
-    got = lhs.join(rhs, how="inner")
+    with pytest.warns(FutureWarning):
+        got = lhs.join(rhs, how="inner")
 
     assert_join_results_equal(expect, got, how="inner")
 

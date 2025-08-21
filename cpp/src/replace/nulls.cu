@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2020-2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2020-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,7 +25,6 @@
 #include <cudf/copying.hpp>
 #include <cudf/detail/copy.hpp>
 #include <cudf/detail/gather.hpp>
-#include <cudf/detail/get_value.cuh>
 #include <cudf/detail/iterator.cuh>
 #include <cudf/detail/null_mask.hpp>
 #include <cudf/detail/nvtx/ranges.hpp>
@@ -69,7 +72,11 @@ __global__ void replace_nulls_strings(cudf::column_device_view input,
   cudf::thread_index_type i            = blockIdx.x * blockDim.x + threadIdx.x;
   cudf::thread_index_type const stride = blockDim.x * gridDim.x;
 
-  uint32_t active_mask = 0xffff'ffff;
+#ifdef MGPU_BUILD
+  cudf::bitmask_type active_mask = 0xffff'ffff'ffff'ffffllu;
+#else
+  uint32_t active_mask = 0xffff'ffff;//   issue-12493 32bit mask need fix in mgpu.
+#endif
   active_mask          = __ballot_sync(active_mask, i < nrows);
   auto const lane_id{threadIdx.x % cudf::detail::warp_size};
   uint32_t valid_sum{0};
@@ -93,13 +100,22 @@ __global__ void replace_nulls_strings(cudf::column_device_view input,
 
     if (phase == 0) {
       offsets[i]       = nonzero_output ? out.size_bytes() : 0;
-      uint32_t bitmask = __ballot_sync(active_mask, output_is_valid);
+      cudf::bitmask_type bitmask = __ballot_sync(active_mask, output_is_valid);
       if (0 == lane_id) {
         output_valid[cudf::word_index(i)] = bitmask;
+#ifdef MGPU_BUILD
+        valid_sum += __popcll(bitmask);
+#else
         valid_sum += __popc(bitmask);
+#endif
       }
     } else if (phase == 1) {
+#ifdef MGPU_BUILD
+//  issue-12491  reference to __host__ function 'memcpy' in __global__ function. need check whether the func works
+      if (nonzero_output) memcpy(chars + offsets[i], out.data(), out.size_bytes());
+#else
       if (nonzero_output) std::memcpy(chars + offsets[i], out.data(), out.size_bytes());
+#endif
     }
 
     i += stride;
@@ -122,7 +138,11 @@ __global__ void replace_nulls(cudf::column_device_view input,
   cudf::thread_index_type i            = blockIdx.x * blockDim.x + threadIdx.x;
   cudf::thread_index_type const stride = blockDim.x * gridDim.x;
 
+#ifdef MGPU_BUILD
+  cudf::bitmask_type active_mask = 0xffff'ffff'ffff'ffffllu;
+#else
   uint32_t active_mask = 0xffff'ffff;
+#endif
   active_mask          = __ballot_sync(active_mask, i < nrows);
   auto const lane_id{threadIdx.x % cudf::detail::warp_size};
   uint32_t valid_sum{0};
@@ -139,10 +159,14 @@ __global__ void replace_nulls(cudf::column_device_view input,
 
     /* output valid counts calculations*/
     if (replacement_has_nulls) {
-      uint32_t bitmask = __ballot_sync(active_mask, output_is_valid);
+      cudf::bitmask_type bitmask = __ballot_sync(active_mask, output_is_valid);
       if (0 == lane_id) {
         output.set_mask_word(cudf::word_index(i), bitmask);
+#ifdef MGPU_BUILD
+        valid_sum += __popcll(bitmask);
+#else
         valid_sum += __popc(bitmask);
+#endif
       }
     }
 
@@ -250,13 +274,10 @@ std::unique_ptr<cudf::column> replace_nulls_column_kernel_forwarder::operator()<
     nullptr,
     valid_count);
 
-  std::unique_ptr<cudf::column> offsets = cudf::strings::detail::make_offsets_child_column(
+  auto [offsets, bytes] = cudf::detail::make_offsets_child_column(
     sizes_view.begin<int32_t>(), sizes_view.end<int32_t>(), stream, mr);
 
   auto offsets_view = offsets->mutable_view();
-
-  auto const bytes =
-    cudf::detail::get_value<int32_t>(offsets_view, offsets_view.size() - 1, stream);
 
   // Allocate chars array and output null mask
   std::unique_ptr<cudf::column> output_chars =

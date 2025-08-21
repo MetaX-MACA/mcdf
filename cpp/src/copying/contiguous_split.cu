@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2019-2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2019-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -160,6 +164,10 @@ __device__ void copy_buffer(uint8_t* __restrict__ dst,
 
   // handle misalignment. read 16 bytes in 4 byte reads. write in a single 16 byte store.
   std::size_t const num_bytes = num_elements * element_size;
+  // mgpu use 64 warp per wave. if src is bitmask and bit shift is >32. such as 62.
+  // __funnelshift_r will only shift 62-32=30 bit. so shift src 4bytes ahead. 
+  // this may affect perf. need more check
+  if(valid_count && bit_shift>=32){src+=4;}
   // how many bytes we're misaligned from 4-byte alignment
   uint32_t const ofs = reinterpret_cast<uintptr_t>(src) % 4;
   std::size_t pos    = t * 16;
@@ -173,7 +181,7 @@ __device__ void copy_buffer(uint8_t* __restrict__ dst,
       v.y = __funnelshift_r(v.y, v.z, ofs * 8 + bit_shift);
       v.z = __funnelshift_r(v.z, v.w, ofs * 8 + bit_shift);
       v.w = __funnelshift_r(v.w, in32[4], ofs * 8 + bit_shift);
-    }
+      }
     v.x -= value_shift;
     v.y -= value_shift;
     v.z -= value_shift;
@@ -184,7 +192,8 @@ __device__ void copy_buffer(uint8_t* __restrict__ dst,
     }
     pos += stride;
   }
-
+  
+  if(valid_count && bit_shift>=32){src-=4;}
   // copy trailing bytes
   if (t == 0) {
     std::size_t remainder;
@@ -203,6 +212,7 @@ __device__ void copy_buffer(uint8_t* __restrict__ dst,
     // alignment must be a multiple of 4. value shifting and bit shifting are mutually exclusive
     // and will never both be true at the same time.
     if (value_shift || bit_shift) {
+      if(value_shift){
       std::size_t idx = (num_bytes - remainder) / 4;
       uint32_t v = remainder > 0 ? (reinterpret_cast<uint32_t const*>(src)[idx] - value_shift) : 0;
 
@@ -222,6 +232,30 @@ __device__ void copy_buffer(uint8_t* __restrict__ dst,
         v                                     = next;
         idx++;
         remainder -= 4;
+        }
+      }else{
+        // mgpu bitmask is 64bit 8byte. not 32bits 4bytes.
+        std::size_t idx = (num_bytes - remainder) / 8;
+        bitmask_type v = remainder > 0 ? (reinterpret_cast<bitmask_type const*>(src)[idx] - value_shift) : 0;
+
+        constexpr size_type rows_per_element = 64;
+        auto const have_trailing_bits = ((num_elements * rows_per_element) - num_rows) < bit_shift;
+        while (remainder) {
+          // if we're at the very last word of a validity copy, we do not always need to read the next
+          // word to get the final trailing bits.
+          auto const read_trailing_bits = bit_shift > 0 && remainder == 8 && have_trailing_bits;
+          bitmask_type const next           = (read_trailing_bits || remainder > 8)
+                                            ? (reinterpret_cast<bitmask_type const*>(src)[idx + 1] - value_shift)
+                                            : 0;
+
+          bitmask_type const val = (v >> bit_shift) | (next << (64 - bit_shift));
+          if (valid_count) { thread_valid_count += __popcll(val); }
+          reinterpret_cast<bitmask_type*>(dst)[idx] = val;
+      // if(valid_count){printf("asdf contiguous split %s:%d b:t %d:%d,  idx %d val %lx  remain %d \n", __FILE__,__LINE__, blockIdx.x, threadIdx.x, idx, val , remainder);}
+          v                                     = next;
+          idx++;
+          remainder -= 8;
+        }
       }
     } else {
       while (remainder) {
@@ -246,10 +280,16 @@ __device__ void copy_buffer(uint8_t* __restrict__ dst,
         // considered during the copy step.
         std::size_t const max_row    = (num_bytes * 8);
         std::size_t const slack_bits = max_row > num_rows ? max_row - num_rows : 0;
+#ifdef MGPU_BUILD
+        // in mgpu. warp size is 64. set_most_significant_bits will set 1 to high 4bytes. while 0 low bytes. 
+        // last word is in low 4 bytes. which will cause uncertain result. 
         auto const slack_mask        = set_most_significant_bits(slack_bits);
+#else
+        auto const slack_mask        = set_most_significant_bits(slack_bits);
+#endif
         if (slack_mask > 0) {
-          uint32_t const last_word = reinterpret_cast<uint32_t*>(dst + (num_bytes - 4))[0];
-          block_valid_count -= __popc(last_word & slack_mask);
+          bitmask_type const last_word = reinterpret_cast<bitmask_type*>(dst + (num_bytes - 8))[0];
+          block_valid_count -= __popcll(last_word & slack_mask);
         }
         *valid_count = block_valid_count;
       }
@@ -479,7 +519,7 @@ struct buf_info_functor {
   {
     // info for the validity buffer
     *current = src_buf_info(
-      type_id::INT32, nullptr, offset_stack_pos, parent_offset_index, true, col.offset());
+      type_id::INT64, nullptr, offset_stack_pos, parent_offset_index, true, col.offset());
 
     return {current + 1, offset_stack_pos + offset_depth};
   }
@@ -718,7 +758,12 @@ BufInfo build_output_columns(InputIter begin,
  */
 struct buf_size_functor {
   dst_buf_info const* ci;
-  std::size_t operator() __device__(int index) { return ci[index].buf_size; }
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  std::size_t __host__ __device__ operator()(int index) { return ci[index].buf_size; }
+#else
+  std::size_t  __device__ operator()(int index) { return ci[index].buf_size; }
+#endif
 };
 
 /**
@@ -729,7 +774,12 @@ struct buf_size_functor {
  */
 struct split_key_functor {
   int num_columns;
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  int __host__  __device__ operator()(int buf_index) { return buf_index / num_columns; }
+#else
   int operator() __device__(int buf_index) { return buf_index / num_columns; }
+#endif
 };
 
 /**
@@ -744,12 +794,22 @@ struct dst_offset_output_iterator {
   using reference         = std::size_t&;
   using iterator_category = thrust::output_device_iterator_tag;
 
+#ifdef MGPU_BUILD
+//  issue-11483 not fixed now. add __host __ temp for build
+  dst_offset_output_iterator  __host__ __device__ operator+(int i) { return {c + i}; }
+
+  void __host__ __device__ operator++() { c++; }
+
+  reference __device__ operator[](int i) { return dereference(c + i); }
+  reference __device__ operator*() { return dereference(c); }
+#else
   dst_offset_output_iterator operator+ __host__ __device__(int i) { return {c + i}; }
 
   void operator++ __host__ __device__() { c++; }
 
   reference operator[] __device__(int i) { return dereference(c + i); }
   reference operator* __device__() { return dereference(c); }
+#endif
 
  private:
   reference __device__ dereference(dst_buf_info* c) { return c->dst_offset; }
@@ -767,6 +827,18 @@ struct dst_valid_count_output_iterator {
   using reference         = size_type&;
   using iterator_category = thrust::output_device_iterator_tag;
 
+#ifdef MGPU_BUILD
+//  issue-11483 not fixed now. add __host __ temp for build
+  dst_valid_count_output_iterator __host__ __device__ operator+ (int i)
+  {
+    return dst_valid_count_output_iterator{c + i};
+  }
+
+  void __host__ __device__ operator++ () { c++; }
+
+  reference __device__ operator[](int i) { return dereference(c + i); }
+  reference __device__ operator*() { return dereference(c); }
+#else
   dst_valid_count_output_iterator operator+ __host__ __device__(int i)
   {
     return dst_valid_count_output_iterator{c + i};
@@ -776,6 +848,7 @@ struct dst_valid_count_output_iterator {
 
   reference operator[] __device__(int i) { return dereference(c + i); }
   reference operator* __device__() { return dereference(c); }
+#endif
 
  private:
   reference __device__ dereference(dst_buf_info* c) { return c->valid_count; }
@@ -810,7 +883,12 @@ struct size_of_helper {
  */
 struct num_chunks_func {
   thrust::pair<std::size_t, std::size_t> const* chunks;
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ std::size_t operator()(size_type i) const { return thrust::get<0>(chunks[i]); }
+#else
   __device__ std::size_t operator()(size_type i) const { return thrust::get<0>(chunks[i]); }
+#endif
 };
 
 void copy_data(int num_bufs,
@@ -1047,11 +1125,8 @@ std::vector<packed_table> contiguous_split(cudf::table_view const& input,
   setup_source_buf_info(input.begin(), input.end(), h_src_buf_info, h_src_buf_info);
 
   // HtoD indices and source buf info to device
-  CUDF_CUDA_TRY(cudaMemcpyAsync(d_indices,
-                                h_indices,
-                                indices_size + src_buf_info_size,
-                                cudaMemcpyHostToDevice,
-                                stream.value()));
+  CUDF_CUDA_TRY(cudaMemcpyAsync(
+    d_indices, h_indices, indices_size + src_buf_info_size, cudaMemcpyDefault, stream.value()));
 
   // packed block of memory 2. partition buffer sizes and dst_buf_info structs
   std::size_t const buf_sizes_size =
@@ -1117,18 +1192,19 @@ std::vector<packed_table> contiguous_split(cudf::table_view const& input,
       }
 
       // final element indices and row count
-      int const out_element_index = src_info.is_validity ? row_start / 32 : row_start;
+      constexpr size_type const bitmask_size{detail::size_in_bits<bitmask_type>()};
+      int const out_element_index = src_info.is_validity ? row_start / bitmask_size : row_start;
       int const num_rows          = row_end - row_start;
       // if I am an offsets column, all my values need to be shifted
       int const value_shift = src_info.offsets == nullptr ? 0 : src_info.offsets[row_start];
       // if I am a validity column, we may need to shift bits
-      int const bit_shift = src_info.is_validity ? row_start % 32 : 0;
+      int const bit_shift = src_info.is_validity ? row_start % bitmask_size : 0;
       // # of rows isn't necessarily the same as # of elements to be copied.
       auto const num_elements = [&]() {
         if (src_info.offsets != nullptr && num_rows > 0) {
           return num_rows + 1;
         } else if (src_info.is_validity) {
-          return (num_rows + 31) / 32;
+          return (num_rows + bitmask_size - 1) / bitmask_size;
         }
         return num_rows;
       }();
@@ -1184,7 +1260,7 @@ std::vector<packed_table> contiguous_split(cudf::table_view const& input,
   CUDF_CUDA_TRY(cudaMemcpyAsync(h_buf_sizes,
                                 d_buf_sizes,
                                 buf_sizes_size + dst_buf_info_size,
-                                cudaMemcpyDeviceToHost,
+                                cudaMemcpyDefault,
                                 stream.value()));
   stream.synchronize();
 
@@ -1226,14 +1302,14 @@ std::vector<packed_table> contiguous_split(cudf::table_view const& input,
 
   // HtoD src and dest buffers
   CUDF_CUDA_TRY(cudaMemcpyAsync(
-    d_src_bufs, h_src_bufs, src_bufs_size + dst_bufs_size, cudaMemcpyHostToDevice, stream.value()));
+    d_src_bufs, h_src_bufs, src_bufs_size + dst_bufs_size, cudaMemcpyDefault, stream.value()));
 
   // perform the copy.
   copy_data(num_bufs, num_src_bufs, d_src_bufs, d_dst_bufs, d_dst_buf_info, stream);
 
   // DtoH dst info (to retrieve null counts)
   CUDF_CUDA_TRY(cudaMemcpyAsync(
-    h_dst_buf_info, d_dst_buf_info, dst_buf_info_size, cudaMemcpyDeviceToHost, stream.value()));
+    h_dst_buf_info, d_dst_buf_info, dst_buf_info_size, cudaMemcpyDefault, stream.value()));
 
   stream.synchronize();
 

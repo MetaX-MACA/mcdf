@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -55,7 +59,12 @@ struct unique_comparator {
       permute(sorted_order)
   {
   }
+
+#ifdef issue_12127
+  __host__ __device__ ReturnType operator()(size_type index) const noexcept
+#else
   __device__ ReturnType operator()(size_type index) const noexcept
+#endif
   {
     return index == 0 || not comparator(permute[index], permute[index - 1]);
   };
@@ -124,7 +133,11 @@ void tie_break_ranks_transform(cudf::device_span<size_type const> dense_rank_sor
                         tie_breaker);
   auto sorted_tied_rank = thrust::make_transform_iterator(
     dense_rank_sorted.begin(),
+#ifdef issue_12127
+    [tied_rank = tie_sorted.begin(), transformer] __host__ __device__(auto dense_pos) {
+#else
     [tied_rank = tie_sorted.begin(), transformer] __device__(auto dense_pos) {
+#endif
       return transformer(tied_rank[dense_pos - 1]);
     });
   thrust::scatter(rmm::exec_policy(stream),
@@ -200,7 +213,11 @@ void rank_max(cudf::device_span<size_type const> group_keys,
 // Returns index, count
 template <typename T>
 struct index_counter {
+#ifdef issue_12127
+  __host__ __device__ T operator()(size_type i) { return T{i, 1}; }
+#else
   __device__ T operator()(size_type i) { return T{i, 1}; }
+#endif
 };
 
 void rank_average(cudf::device_span<size_type const> group_keys,

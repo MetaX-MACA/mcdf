@@ -7,7 +7,7 @@ import cupy
 import numpy as np
 import pandas as pd
 import pytest
-from numba import cuda
+from numbax import cuda
 
 import cudf
 from cudf.core.buffer.spill_manager import get_global_manager

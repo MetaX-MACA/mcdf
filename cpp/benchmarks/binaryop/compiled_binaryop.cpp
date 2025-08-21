@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -53,7 +57,7 @@ void BM_compiled_binaryop(benchmark::State& state, cudf::binary_operator binop)
     BM_compiled_binaryop<lhs, rhs, tout>(st, cudf::binary_operator::bop); \
   }                                                                       \
   BENCHMARK_REGISTER_F(COMPILED_BINARYOP, name)                           \
-    ->Unit(benchmark::kMicrosecond)                                       \
+    ->Unit(::benchmark::kMicrosecond)                                     \
     ->UseManualTime()                                                     \
     ->Arg(10000)      /* 10k */                                           \
     ->Arg(100000)     /* 100k */                                          \

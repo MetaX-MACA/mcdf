@@ -16,14 +16,20 @@
 add_executable(jitify_preprocess "${JITIFY_INCLUDE_DIR}/jitify2_preprocess.cpp")
 
 target_compile_definitions(jitify_preprocess PRIVATE "_FILE_OFFSET_BITS=64")
-target_link_libraries(jitify_preprocess CUDA::cudart ${CMAKE_DL_LIBS})
-
+if(MGPU_BUILD)
+  SET(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -O0")
+  target_link_libraries(jitify_preprocess cudart ${CMAKE_DL_LIBS})
+  target_compile_definitions(jitify_preprocess PUBLIC "MGPU_BUILD")
+else()
+  target_link_libraries(jitify_preprocess CUDA::cudart ${CMAKE_DL_LIBS})
+endif()
 # Take a list of files to JIT-compile and run them through jitify_preprocess.
 function(jit_preprocess_files)
   cmake_parse_arguments(ARG "" "SOURCE_DIRECTORY" "FILES" ${ARGN})
 
   foreach(inc IN LISTS libcudacxx_raw_includes)
     list(APPEND libcudacxx_includes "-I${inc}")
+    list(APPEND libcudacxx_includes_jit "--include-path=${inc}")
   endforeach()
   foreach(ARG_FILE ${ARG_FILES})
     set(ARG_OUTPUT ${CUDF_GENERATED_INCLUDE_DIR}/include/jit_preprocessed_files/${ARG_FILE}.jit.hpp)
@@ -32,6 +38,27 @@ function(jit_preprocess_files)
 
     # Note: need to pass _FILE_OFFSET_BITS=64 in COMMAND due to a limitation in how conda builds
     # glibc
+if(MGPU_BUILD)
+    add_custom_command(
+      OUTPUT ${ARG_OUTPUT}
+      DEPENDS jitify_preprocess "${ARG_SOURCE_DIRECTORY}/${ARG_FILE}"
+      WORKING_DIRECTORY ${ARG_SOURCE_DIRECTORY}
+      VERBATIM
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${jit_output_directory}"
+      COMMAND
+        "${CMAKE_COMMAND}" -E env LD_LIBRARY_PATH=${CUDAToolkit_LIBRARY_DIR}
+        $<TARGET_FILE:jitify_preprocess> ${ARG_FILE} -o
+        ${CUDF_GENERATED_INCLUDE_DIR}/include/jit_preprocessed_files -i -m -std=c++17
+        -remove-unused-globals -D_FILE_OFFSET_BITS=64 -D__CUDACC_RTC__ -DMGPU_BUILD -I${CUDF_SOURCE_DIR}/include
+        -I${CUDF_SOURCE_DIR}/src -I/opt/mxmap/include  ${libcudacxx_includes} -I${CUDAToolkit_INCLUDE_DIRS}
+        --include-path=${CUDF_SOURCE_DIR}/include --include-path=${CUDF_SOURCE_DIR}/src
+        --include-path=/opt/mxmap/include 
+        ${libcudacxx_includes} --include-path=${CUDAToolkit_INCLUDE_DIRS}
+        --no-preinclude-workarounds --no-replace-pragma-once
+      COMMENT "Custom command to JIT-compile files."
+    )
+    # use "--include-path=", "-I" and "-I="" will not work in rtc
+else()
     add_custom_command(
       OUTPUT ${ARG_OUTPUT}
       DEPENDS jitify_preprocess "${ARG_SOURCE_DIRECTORY}/${ARG_FILE}"
@@ -44,9 +71,12 @@ function(jit_preprocess_files)
         ${CUDF_GENERATED_INCLUDE_DIR}/include/jit_preprocessed_files -i -m -std=c++17
         -remove-unused-globals -D_FILE_OFFSET_BITS=64 -D__CUDACC_RTC__ -I${CUDF_SOURCE_DIR}/include
         -I${CUDF_SOURCE_DIR}/src ${libcudacxx_includes} -I${CUDAToolkit_INCLUDE_DIRS}
+        --include-path=${CUDF_SOURCE_DIR}/include --include-path=${CUDF_SOURCE_DIR}/src
+        ${libcudacxx_includes} --include-path=${CUDAToolkit_INCLUDE_DIRS}
         --no-preinclude-workarounds --no-replace-pragma-once
       COMMENT "Custom command to JIT-compile files."
     )
+endif()
   endforeach()
   set(JIT_PREPROCESSED_FILES
       "${JIT_PREPROCESSED_FILES}"

@@ -43,7 +43,12 @@ template <typename T>
 struct FixedPointTestAllReps : public cudf::test::BaseFixture {
 };
 
+#ifndef issue_15361_128_BIT
+// issue-19370
 using RepresentationTypes = ::testing::Types<int32_t, int64_t, __int128_t>;
+#else
+using RepresentationTypes = ::testing::Types<int32_t, int64_t>;
+#endif
 
 TYPED_TEST_SUITE(FixedPointTestAllReps, RepresentationTypes);
 

@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -61,6 +65,7 @@ namespace detail {
 template <typename Element>
 __device__ weak_ordering compare_elements(Element lhs, Element rhs)
 {
+  // __asm volatile("snop 1"::); // issue-17298 add snop for case pass temp.
   if (lhs < rhs) {
     return weak_ordering::LESS;
   } else if (rhs < lhs) {
@@ -122,7 +127,11 @@ inline __device__ auto null_compare(bool lhs_is_null, bool rhs_is_null, null_ord
  * @return Indicates the relationship between the elements in the `lhs` and `rhs` columns
  */
 template <typename Element, std::enable_if_t<not std::is_floating_point_v<Element>>* = nullptr>
+#ifdef issue_12127
+__host__ __device__ weak_ordering relational_compare(Element lhs, Element rhs)
+#else
 __device__ weak_ordering relational_compare(Element lhs, Element rhs)
+#endif
 {
   return detail::compare_elements(lhs, rhs);
 }

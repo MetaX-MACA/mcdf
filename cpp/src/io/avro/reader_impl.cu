@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2020-2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2020-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -41,7 +45,9 @@
 #include <thrust/iterator/transform_output_iterator.h>
 #include <thrust/tabulate.h>
 
+#ifdef ENABLE_NVCOMP
 #include <nvcomp/snappy.h>
+#endif
 
 #include <memory>
 #include <numeric>
@@ -232,7 +238,82 @@ rmm::device_buffer decompress_data(datasource& source,
     }
 
     return decomp_block_data;
-  } else if (meta.codec == "snappy") {
+  }
+  else if (meta.codec == "snappy") {
+    auto inflate_in = hostdevice_vector<device_span<uint8_t const>>(meta.block_list.size(), stream);
+    auto inflate_out   = hostdevice_vector<device_span<uint8_t>>(meta.block_list.size(), stream);
+    auto inflate_stats = hostdevice_vector<compression_result>(meta.block_list.size(), stream);
+    thrust::fill(rmm::exec_policy(stream),
+                 inflate_stats.d_begin(),
+                 inflate_stats.d_end(),
+                 compression_result{0, compression_status::FAILURE});
+
+    // Guess an initial maximum uncompressed block size. We estimate the compression factor is two
+    // and round up to the next multiple of 4096 bytes.
+    uint32_t const initial_blk_len = meta.max_block_size * 2 + (meta.max_block_size * 2) % 4096;
+    size_t const uncomp_size       = initial_blk_len * meta.block_list.size();
+
+    rmm::device_buffer decomp_block_data(uncomp_size, stream);
+
+    auto const base_offset = meta.block_list[0].offset;
+    for (size_t i = 0, dst_pos = 0; i < meta.block_list.size(); i++) {
+      auto const src_pos = meta.block_list[i].offset - base_offset;
+
+      inflate_in[i]  = {static_cast<uint8_t const*>(comp_block_data.data()) + src_pos,
+                       meta.block_list[i].size};
+      inflate_out[i] = {static_cast<uint8_t*>(decomp_block_data.data()) + dst_pos, initial_blk_len};
+
+      // Update blocks offsets & sizes to refer to uncompressed data
+      meta.block_list[i].offset = dst_pos;
+      meta.block_list[i].size   = static_cast<uint32_t>(inflate_out[i].size());
+      dst_pos += meta.block_list[i].size;
+    }
+    inflate_in.host_to_device(stream);
+
+    for (int loop_cnt = 0; loop_cnt < 2; loop_cnt++) {
+      inflate_out.host_to_device(stream);
+      gpu_unsnap(inflate_in, inflate_out, inflate_stats, stream);
+      inflate_stats.device_to_host(stream, true);
+
+      // Check if larger output is required, as it's not known ahead of time
+      if (loop_cnt == 0) {
+        std::vector<size_t> actual_uncomp_sizes;
+        actual_uncomp_sizes.reserve(inflate_out.size());
+        std::transform(inflate_out.begin(),
+                       inflate_out.end(),
+                       inflate_stats.begin(),
+                       std::back_inserter(actual_uncomp_sizes),
+                       [](auto const& inf_out, auto const& inf_stats) {
+                         // If error status is OUTPUT_OVERFLOW, the `bytes_written` field
+                         // actually contains the uncompressed data size
+                         return inf_stats.status == compression_status::OUTPUT_OVERFLOW
+                                  ? std::max(inf_out.size(), inf_stats.bytes_written)
+                                  : inf_out.size();
+                       });
+        auto const total_actual_uncomp_size =
+          std::accumulate(actual_uncomp_sizes.cbegin(), actual_uncomp_sizes.cend(), 0ul);
+        if (total_actual_uncomp_size > uncomp_size) {
+          decomp_block_data.resize(total_actual_uncomp_size, stream);
+          for (size_t i = 0; i < meta.block_list.size(); ++i) {
+            meta.block_list[i].offset =
+              i > 0 ? (meta.block_list[i - 1].size + meta.block_list[i - 1].offset) : 0;
+            meta.block_list[i].size = static_cast<uint32_t>(actual_uncomp_sizes[i]);
+
+            inflate_out[i] = {
+              static_cast<uint8_t*>(decomp_block_data.data()) + meta.block_list[i].offset,
+              meta.block_list[i].size};
+          }
+        } else {
+          break;
+        }
+      }
+    }
+
+    return decomp_block_data;
+  }
+#ifdef ENABLE_NVCOMP
+  else if (meta.codec == "snappy") {
+
     size_t const num_blocks = meta.block_list.size();
 
     // comp_block_data contains contents of the avro file starting from the first block, excluding
@@ -330,7 +411,9 @@ rmm::device_buffer decompress_data(datasource& source,
     }
 
     return decomp_block_data;
-  } else {
+  }
+#endif
+  else {
     CUDF_FAIL("Unsupported compression codec\n");
   }
 }
@@ -433,7 +516,7 @@ std::vector<column_buffer> decode_data(metadata& meta,
       CUDF_CUDA_TRY(cudaMemcpyAsync(out_buffers[i].null_mask(),
                                     valid_alias[i],
                                     out_buffers[i].null_mask_size(),
-                                    cudaMemcpyHostToDevice,
+                                    cudaMemcpyDefault,
                                     stream.value()));
     }
   }
@@ -560,7 +643,7 @@ table_with_metadata read_avro(std::unique_ptr<cudf::io::datasource>&& source,
                                      mr);
 
       for (size_t i = 0; i < column_types.size(); ++i) {
-        out_columns.emplace_back(make_column(out_buffers[i], nullptr, std::nullopt, stream, mr));
+        out_columns.emplace_back(make_column(out_buffers[i], nullptr, std::nullopt, stream));
       }
     } else {
       // Create empty columns
@@ -570,11 +653,13 @@ table_with_metadata read_avro(std::unique_ptr<cudf::io::datasource>&& source,
     }
   }
 
-  // Return column names (must match order of returned columns)
-  metadata_out.column_names.resize(selected_columns.size());
-  for (size_t i = 0; i < selected_columns.size(); i++) {
-    metadata_out.column_names[i] = selected_columns[i].second;
-  }
+  // Return column names
+  metadata_out.schema_info.reserve(selected_columns.size());
+  std::transform(selected_columns.cbegin(),
+                 selected_columns.cend(),
+                 std::back_inserter(metadata_out.schema_info),
+                 [](auto const& c) { return column_name_info{c.second}; });
+
   // Return user metadata
   metadata_out.user_data          = meta.user_data;
   metadata_out.per_file_user_data = {{meta.user_data.begin(), meta.user_data.end()}};

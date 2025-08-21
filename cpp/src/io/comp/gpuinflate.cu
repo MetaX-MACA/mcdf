@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2018-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -160,9 +164,14 @@ inline __device__ unsigned int bfe(unsigned int source,
                                    unsigned int bit_start,
                                    unsigned int num_bits)
 {
+#ifdef MGPU_BUILD
+// no support bfe now. use c++ code instead.
+  return (static_cast<unsigned int>(source) << (32 - bit_start - num_bits)) >> (32 - num_bits);
+#else
   unsigned int bits;
   asm("bfe.u32 %0, %1, %2, %3;" : "=r"(bits) : "r"(source), "r"(bit_start), "r"(num_bits));
   return bits;
+#endif
 };
 
 inline __device__ uint32_t showbits(inflate_state_s* s, uint32_t n)
@@ -784,7 +793,7 @@ __device__ void process_symbols(inflate_state_s* s, int t)
     if (t == 0) {
       while ((batch_len = s->x.batch_len[batch]) == 0) {}
     }
-    batch_len = shuffle(batch_len);
+    batch_len = shuffle_l(batch_len);
     if (batch_len < 0) { break; }
 
     auto const symt     = (t < batch_len) ? b[t] : 256;
@@ -1096,7 +1105,7 @@ __global__ void __launch_bounds__(block_size)
       if (t < batch_count) { state->x.batch_len[t] = 0; }
       __syncthreads();
       // decode data until end-of-block code
-      if (t < 1 * 32) {
+      if (t < 1 * 64) {
         // WARP0: decode variable-length symbols
         if (!t) {
           // Thread0: decode symbols (single threaded)
@@ -1105,14 +1114,14 @@ __global__ void __launch_bounds__(block_size)
           state->pref.run = 0;
 #endif
         }
-      } else if (t < 2 * 32) {
+      } else if (t < 2 * 64) {
         // WARP1: perform LZ77 using length and distance codes from WARP0
-        process_symbols(state, t & 0x1f);
+        process_symbols(state, t & 0x3f);
       }
 #if ENABLE_PREFETCH
-      else if (t < 3 * 32) {
+      else if (t < 3 * 64) {
         // WARP2: Prefetcher: prefetch data for WARP0
-        prefetch_warp(state, t & 0x1f);
+        prefetch_warp(state, t & 0x3f);
       }
 #endif
       // else WARP3: idle
@@ -1210,7 +1219,8 @@ void gpuinflate(device_span<device_span<uint8_t const> const> inputs,
                 gzip_header_included parse_hdr,
                 rmm::cuda_stream_view stream)
 {
-  constexpr int block_size = 128;  // Threads per block
+  // constexpr int block_size = 128;  // Threads per block
+  constexpr int block_size = 256;  // Threads per block
   if (inputs.size() > 0) {
     inflate_kernel<block_size>
       <<<inputs.size(), block_size, 0, stream.value()>>>(inputs, outputs, results, parse_hdr);

@@ -1,3 +1,5 @@
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
 # Copyright (c) 2020-2022, NVIDIA CORPORATION.
 
 from enum import Enum, IntEnum
@@ -17,7 +19,7 @@ from cudf._lib.types cimport (
     underlying_type_t_type_id,
 )
 
-from numba.np import numpy_support
+from numbax.np import numpy_support
 
 from cudf._lib.types import Interpolation
 

@@ -25,6 +25,7 @@ from cudf.testing import _utils as utils
     ],
 )
 @pytest.mark.parametrize("na_action", [None, "ignore"])
+@pytest.mark.skip("not support udf on mgpu")
 def test_applymap_dataframe(data, func, na_action):
     gdf = DataFrame(data)
     pdf = gdf.to_pandas(nullable=True)

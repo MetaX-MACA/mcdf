@@ -3,7 +3,7 @@
 from libcpp cimport bool
 from libcpp.memory cimport unique_ptr
 
-from rmm._lib.memory_resource cimport DeviceMemoryResource
+from rmmx._lib.memory_resource cimport DeviceMemoryResource
 
 from cudf._lib.cpp.scalar.scalar cimport scalar
 

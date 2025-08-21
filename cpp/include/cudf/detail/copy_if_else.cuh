@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -74,11 +78,19 @@ __launch_bounds__(block_size) __global__
     // update validity
     if (has_nulls) {
       // the final validity mask for this warp
+#ifdef MGPU_BUILD
+      cudf::bitmask_type warp_mask = __ballot_sync(0xFFFF'FFFF'FFFF'FFFFull, opt_value.has_value());
+#else
       int warp_mask = __ballot_sync(0xFFFF'FFFFu, opt_value.has_value());
+#endif
       // only one guy in the warp needs to update the mask and count
       if (lane_id == 0) {
         out.set_mask_word(warp_cur, warp_mask);
+#ifdef MGPU_BUILD
+        warp_valid_count += __popcll(warp_mask);
+#else
         warp_valid_count += __popc(warp_mask);
+#endif
       }
     }
 

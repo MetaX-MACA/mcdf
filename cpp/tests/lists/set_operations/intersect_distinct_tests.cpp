@@ -174,9 +174,15 @@ TEST_F(SetIntersectTest, StringTestsNonNull)
 
   // Trivial cases - empty input.
   {
+#ifdef MGPU_BUILD
+    auto const lhs      = strings_lists(0,1, 1, strings_lists{strings_lists{},strings_lists{"1","abcd"}});
+    auto const rhs      = strings_lists(0,1, 1, strings_lists{strings_lists{},strings_lists{"1","abcd"}});
+    auto const expected = strings_lists(0,1, 1, strings_lists{strings_lists{},strings_lists{"1","abcd"}});
+#else
     auto const lhs      = strings_lists{strings_lists{}};
     auto const rhs      = strings_lists{strings_lists{}};
     auto const expected = strings_lists{strings_lists{}};
+#endif
 
     auto const results_sorted = set_intersect_sorted(lhs, rhs);
     CUDF_TEST_EXPECT_COLUMNS_EQUAL(expected, *results_sorted);
@@ -186,7 +192,11 @@ TEST_F(SetIntersectTest, StringTestsNonNull)
   {
     auto const lhs      = strings_lists{"this", "is", "a", "string"};
     auto const rhs      = strings_lists{"aha", "bear", "blow", "heat"};
+#ifdef MGPU_BUILD
+    auto const expected = strings_lists(0,1, 1, strings_lists{strings_lists{},strings_lists{"1","abcd"}});
+#else
     auto const expected = strings_lists{strings_lists{}};
+#endif
 
     auto const results_sorted = set_intersect_sorted(lhs, rhs);
     CUDF_TEST_EXPECT_COLUMNS_EQUAL(expected, *results_sorted);
@@ -263,7 +273,11 @@ TEST_F(SetIntersectTest, StringTestsWithNullsUnequal)
       {"this", null, "is", "is", "is", "a", null, "string", null, "string"}, nulls_at({1, 6, 8})};
     auto const rhs =
       strings_lists{{"aha", null, "abc", null, "1111", null, "2222"}, nulls_at({1, 3, 5})};
+#ifdef MGPU_BUILD
+    auto const expected = strings_lists(0,1, 1, strings_lists{strings_lists{},strings_lists{"1","abcd"}});
+#else
     auto const expected = strings_lists{strings_lists{}};
+#endif
 
     auto const results_sorted = set_intersect_sorted(lhs, rhs, NULL_UNEQUAL);
     CUDF_TEST_EXPECT_COLUMNS_EQUAL(expected, *results_sorted);

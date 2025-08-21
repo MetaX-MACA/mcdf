@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2019-2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2019-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -57,7 +61,11 @@ constexpr bool use_fused_kernel_heuristic(bool const has_nulls,
 // error: The enclosing parent function ("create_strings_device_views") for an
 // extended __device__ lambda must not have deduced return type
 struct chars_size_transform {
+#ifdef issue_12127
+  __host__ __device__ size_t operator()(column_device_view const& col) const
+#else
   __device__ size_t operator()(column_device_view const& col) const
+#endif
   {
     if (col.size() > 0) {
       constexpr auto offsets_index = strings_column_view::offsets_column_index;
@@ -123,8 +131,13 @@ __global__ void fused_concatenate_string_offset_kernel(column_device_view const*
   size_type output_index     = threadIdx.x + blockIdx.x * blockDim.x;
   size_type warp_valid_count = 0;
 
+#ifdef MGPU_BUILD
+  bitmask_type active_mask;
+  if (Nullable) { active_mask = __ballot_sync(0xFFFF'FFFF'FFFF'FFFFull, output_index < output_size); }
+#else
   unsigned active_mask;
   if (Nullable) { active_mask = __ballot_sync(0xFFFF'FFFFu, output_index < output_size); }
+#endif
   while (output_index < output_size) {
     // Lookup input index by searching for output index in offsets
     auto const offset_it            = thrust::prev(thrust::upper_bound(
@@ -149,7 +162,11 @@ __global__ void fused_concatenate_string_offset_kernel(column_device_view const*
         output_mask[word_index(output_index)] = new_word;
       }
 
+#ifdef MGPU_BUILD
+      warp_valid_count += __popcll(new_word);
+#else
       warp_valid_count += __popc(new_word);
+#endif
     }
 
     output_index += blockDim.x * gridDim.x;
@@ -293,7 +310,7 @@ std::unique_ptr<column> concatenate(host_span<column_view const> columns,
           bytes_offset;
 
         CUDF_CUDA_TRY(
-          cudaMemcpyAsync(d_new_chars, d_chars, bytes, cudaMemcpyDeviceToDevice, stream.value()));
+          cudaMemcpyAsync(d_new_chars, d_chars, bytes, cudaMemcpyDefault, stream.value()));
 
         // get ready for the next column
         d_new_chars += bytes;

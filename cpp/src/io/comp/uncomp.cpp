@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2018-2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2018-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -501,6 +505,7 @@ size_t decompress_snappy(host_span<uint8_t const> src, host_span<uint8_t> dst)
   return uncompressed_size;
 }
 
+#ifdef ENABLE_NVCOMP
 /**
  * @brief ZSTD decompressor that uses nvcomp
  */
@@ -534,13 +539,13 @@ size_t decompress_zstd(host_span<uint8_t const> src,
 
   hd_stats.device_to_host(stream, true);
   CUDF_EXPECTS(hd_stats[0].status == compression_status::SUCCESS, "ZSTD decompression failed");
-
   // Copy temporary output to `dst`
   CUDF_CUDA_TRY(cudaMemcpyAsync(
-    dst.data(), d_dst.data(), hd_stats[0].bytes_written, cudaMemcpyDeviceToHost, stream.value()));
+    dst.data(), d_dst.data(), hd_stats[0].bytes_written, cudaMemcpyDefault, stream.value()));
 
   return hd_stats[0].bytes_written;
 }
+#endif
 
 size_t decompress(compression_type compression,
                   host_span<uint8_t const> src,
@@ -551,7 +556,11 @@ size_t decompress(compression_type compression,
     case compression_type::GZIP: return decompress_gzip(src, dst);
     case compression_type::ZLIB: return decompress_zlib(src, dst);
     case compression_type::SNAPPY: return decompress_snappy(src, dst);
+#ifdef ENABLE_NVCOMP
     case compression_type::ZSTD: return decompress_zstd(src, dst, stream);
+#else
+    case compression_type::ZSTD: CUDF_FAIL("Unsupported compression type: ZSTD");
+#endif
     default: CUDF_FAIL("Unsupported compression type");
   }
 }

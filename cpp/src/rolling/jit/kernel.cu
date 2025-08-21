@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -14,11 +18,75 @@
  * limitations under the License.
  */
 
-#include <rolling/detail/rolling_jit.hpp>
-#include <rolling/jit/operation.hpp>
+// #include <rolling/detail/rolling_jit.hpp>
+// #include <rolling/jit/operation.hpp>
 
 #include <cudf/types.hpp>
 #include <cudf/utilities/bit.hpp>
+
+#include <rolling/jit/operation-udf.hpp>
+// jit file need include right. first include tmp dir. then project dir.
+
+
+namespace cudf {
+
+namespace detail {
+
+template <class T>
+__host__ __device__ T minimum(T a, T b)
+{
+  return b < a ? b : a;
+}
+
+struct preceding_window_wrapper {
+  const cudf::size_type* d_group_offsets;
+  const cudf::size_type* d_group_labels;
+  cudf::size_type preceding_window;
+
+  __host__ __device__ cudf::size_type operator[](cudf::size_type idx)
+  {
+    auto group_label = d_group_labels[idx];
+    auto group_start = d_group_offsets[group_label];
+    return minimum(preceding_window, idx - group_start + 1);  // Preceding includes current row.
+  }
+};
+
+struct following_window_wrapper {
+  const cudf::size_type* d_group_offsets;
+  const cudf::size_type* d_group_labels;
+  cudf::size_type following_window;
+
+  __host__ __device__ cudf::size_type operator[](cudf::size_type idx)
+  {
+    auto group_label = d_group_labels[idx];
+    auto group_end =
+      d_group_offsets[group_label +
+                      1];  // Cannot fall off the end, since offsets is capped with `input.size()`.
+    return minimum(following_window, (group_end - 1) - idx);
+  }
+};
+}
+}
+
+struct rolling_udf_ptx {
+  template <typename OutType, typename InType>
+  static __host__ __device__ OutType operate(const InType* in_col, cudf::size_type start, cudf::size_type count)
+  {
+    OutType ret;
+    rolling_udf(&ret, 0, 0, 0, 0, &in_col[start], count, sizeof(InType));
+    return ret;
+  }
+};
+
+struct rolling_udf_cuda {
+  template <typename OutType, typename InType>
+  static __host__ __device__  OutType operate(const InType* in_col, cudf::size_type start, cudf::size_type count)
+  {
+    OutType ret;
+    rolling_udf(&ret, in_col, start, count);
+    return ret;
+  }
+};
 
 namespace cudf {
 namespace rolling {
@@ -56,7 +124,11 @@ __global__ void gpu_rolling_new(cudf::size_type nrows,
 
   cudf::size_type warp_valid_count{0};
 
+#ifdef MGPU_BUILD
+  auto active_threads = __ballot_sync(0xffff'ffff'ffff'ffffull, i < nrows);
+#else
   auto active_threads = __ballot_sync(0xffff'ffffu, i < nrows);
+#endif
   while (i < nrows) {
     int64_t const preceding_window = get_window(preceding_window_begin, i);
     int64_t const following_window = get_window(following_window_begin, i);
@@ -80,7 +152,7 @@ __global__ void gpu_rolling_new(cudf::size_type nrows,
     bool const output_is_valid = (count >= min_periods);
 
     // set the mask
-    const unsigned int result_mask = __ballot_sync(active_threads, output_is_valid);
+    const cudf::bitmask_type result_mask = __ballot_sync(active_threads, output_is_valid);
 
     // store the output value, one per thread
     if (output_is_valid) { out_col[i] = val; }
@@ -88,7 +160,11 @@ __global__ void gpu_rolling_new(cudf::size_type nrows,
     // only one thread writes the mask
     if (0 == cudf::intra_word_index(i)) {
       out_col_valid[cudf::word_index(i)] = result_mask;
+#ifdef MGPU_BUILD
+      warp_valid_count += __popcll(result_mask);
+#else
       warp_valid_count += __popc(result_mask);
+#endif
     }
 
     // process next element

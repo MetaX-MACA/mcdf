@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020-2022, NVIDIA CORPORATION.
+ * Copyright (c) 2020-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -43,6 +43,7 @@ using FixedWidthTypesNotBool = cudf::test::Concat<cudf::test::IntegralTypesNotBo
                                                   cudf::test::FloatingPointTypes,
                                                   cudf::test::DurationTypes,
                                                   cudf::test::TimestampTypes>;
+constexpr int32_t no_use_num{0};
 TYPED_TEST_SUITE(ListColumnWrapperTestTyped, FixedWidthTypesNotBool);
 
 TYPED_TEST(ListColumnWrapperTestTyped, List)
@@ -493,7 +494,11 @@ TYPED_TEST(ListColumnWrapperTestTyped, EmptyLists)
   // Children :
   {
     // equivalent to  {}
+#ifdef MGPU_BUILD
+    LCW list(0,1, 1, LCW{LCW{}, LCW{5,6}});
+#else
     test::lists_column_wrapper<T, int32_t> list{LCW{}};
+#endif
 
     lists_column_view lcv(list);
     EXPECT_EQ(lcv.size(), 1);
@@ -562,8 +567,13 @@ TYPED_TEST(ListColumnWrapperTestTyped, EmptyLists)
   //     1, 2, 3, 4, 5, 6, 7, 8
   {
     // equivalent to  { {{}}, {{1, 2}, {}, {3, 4}}, {{}, {5, 6, 7, 8}, {}} }
+#ifdef MGPU_BUILD
+    test::lists_column_wrapper<T, int32_t> list{
+      LCW(0,1, 1, {LCW{},LCW{no_use_num, no_use_num}}), {{1, 2}, LCW{}, {3, 4}}, {LCW{}, {5, 6, 7, 8}, LCW{}}};
+#else
     test::lists_column_wrapper<T, int32_t> list{
       {LCW{}}, {{1, 2}, LCW{}, {3, 4}}, {LCW{}, {5, 6, 7, 8}, LCW{}}};
+#endif
 
     lists_column_view lcv(list);
     EXPECT_EQ(lcv.size(), 3);
@@ -684,8 +694,13 @@ TYPED_TEST(ListColumnWrapperTestTyped, EmptyListsWithValidity)
   //     5, 6, 7, 8
   {
     // equivalent to  { {{}}, NULL, {{}, {5, 6, 7, 8}, {}} }
+#ifdef MGPU_BUILD
+    test::lists_column_wrapper<T, int32_t> list{
+      { LCW(0,1, 1, LCW{LCW{}, LCW{no_use_num, no_use_num}}), {{1, 2}, LCW{}, {3, 4}}, {LCW{}, {5, 6, 7, 8}, LCW{}}}, valids};
+#else
     test::lists_column_wrapper<T, int32_t> list{
       {{LCW{}}, {{1, 2}, LCW{}, {3, 4}}, {LCW{}, {5, 6, 7, 8}, LCW{}}}, valids};
+#endif
 
     lists_column_view lcv(list);
     EXPECT_EQ(lcv.size(), 3);
@@ -734,7 +749,15 @@ TYPED_TEST(ListColumnWrapperTestTyped, IncompleteHierarchies)
   //      Offsets : 0, 0
   //      Children :
   {
+#ifdef MGPU_BUILD
+    LCW lists_of_empty(0,1, 1, LCW{LCW{},LCW{no_use_num, no_use_num}});
+    LCW lists_of_lists_of_empty(0,1, 2, LCW{ std::move(lists_of_empty), LCW{LCW{0,1},{no_use_num, no_use_num}} });
+    test::lists_column_wrapper<T, int32_t> list{  std::move(lists_of_lists_of_empty), 
+                                                  LCW(0,1, 1, LCW{LCW{},LCW{no_use_num, no_use_num}})/*list of empty list*/, 
+                                                  LCW{}};
+#else
     test::lists_column_wrapper<T, int32_t> list{{{LCW{}}}, {LCW{}}, LCW{}};
+#endif
 
     lists_column_view lcv(list);
     EXPECT_EQ(lcv.size(), 3);
@@ -779,7 +802,14 @@ TYPED_TEST(ListColumnWrapperTestTyped, IncompleteHierarchies)
   //       Offsets : 0, 0
   //       Children :
   {
+#ifdef MGPU_BUILD
+    LCW lists_of_empty(0,1, 1, LCW{LCW{},LCW{no_use_num, no_use_num}});
+    LCW lists_of_lists_of_empty(0,1, 2, LCW{ std::move(lists_of_empty), LCW{LCW{0,1},{no_use_num, no_use_num}} });
+    LCW lists_of_empty2(0,1, 1, LCW{LCW{},LCW{no_use_num, no_use_num}});
+    test::lists_column_wrapper<T, int32_t> list{LCW{}, std::move(lists_of_empty2), std::move(lists_of_lists_of_empty)};
+#else
     test::lists_column_wrapper<T, int32_t> list{LCW{}, {LCW{}}, {{LCW{}}}};
+#endif
 
     lists_column_view lcv(list);
     EXPECT_EQ(lcv.size(), 3);
@@ -826,7 +856,11 @@ TYPED_TEST(ListColumnWrapperTestTyped, IncompleteHierarchies)
   //         1, 2, 3
   {
     // { {}, {{{1,2,3}}}, {{}} }
+#ifdef MGPU_BUILD
+    test::lists_column_wrapper<T, int32_t> list{LCW{}, {{{1, 2, 3}}}, LCW(0,1, 1,{LCW{},LCW{no_use_num, no_use_num}})};
+#else
     test::lists_column_wrapper<T, int32_t> list{LCW{}, {{{1, 2, 3}}}, {LCW{}}};
+#endif
 
     lists_column_view lcv(list);
     EXPECT_EQ(lcv.size(), 3);
@@ -877,7 +911,14 @@ TYPED_TEST(ListColumnWrapperTestTyped, IncompleteHierarchies)
   {
     // { {{{}}}, {{}}, null }
     std::vector<bool> valids{true, true, false};
+#ifdef MGPU_BUILD
+    LCW lists_of_empty(0,1, 1, LCW{LCW{},LCW{no_use_num, no_use_num}});
+    LCW lists_of_lists_of_empty(0,1, 2, LCW{ std::move(lists_of_empty), LCW{LCW{0,1},{no_use_num, no_use_num}} });
+    LCW lists_of_empty2(0,1, 1, LCW{LCW{},LCW{no_use_num, no_use_num}});
+    test::lists_column_wrapper<T, int32_t> list{{std::move(lists_of_lists_of_empty),std::move(lists_of_empty2), LCW{}}, valids.begin()};
+#else
     test::lists_column_wrapper<T, int32_t> list{{{{LCW{}}}, {LCW{}}, LCW{}}, valids.begin()};
+#endif
 
     lists_column_view lcv(list);
     EXPECT_EQ(lcv.size(), 3);
@@ -924,7 +965,14 @@ TYPED_TEST(ListColumnWrapperTestTyped, IncompleteHierarchies)
   {
     // { {{{}}}, null, {} }
     std::vector<bool> valids{true, false, true};
+#ifdef MGPU_BUILD
+    LCW lists_of_empty(0,1, 1, LCW{LCW{},LCW{no_use_num, no_use_num}});
+    LCW lists_of_lists_of_empty(0,1, 2, LCW{ std::move(lists_of_empty), LCW{LCW{0,1},{no_use_num, no_use_num}} });
+    LCW lists_of_empty2(0,1, 1, LCW{LCW{},LCW{no_use_num, no_use_num}});
+    test::lists_column_wrapper<T, int32_t> list{{std::move(lists_of_lists_of_empty), std::move(lists_of_empty2), LCW{}}, valids.begin()};
+#else
     test::lists_column_wrapper<T, int32_t> list{{{{LCW{}}}, {LCW{}}, LCW{}}, valids.begin()};
+#endif
 
     lists_column_view lcv(list);
     EXPECT_EQ(lcv.size(), 3);
@@ -967,7 +1015,14 @@ TYPED_TEST(ListColumnWrapperTestTyped, IncompleteHierarchies)
   {
     // { null, {{}}, {} }
     std::vector<bool> valids{false, true, true};
+#ifdef MGPU_BUILD
+    LCW lists_of_empty(0,1, 1, LCW{LCW{},LCW{no_use_num, no_use_num}});
+    LCW lists_of_lists_of_empty(0,1, 2, LCW{ std::move(lists_of_empty), LCW{LCW{0,1},{no_use_num, no_use_num}} });
+    LCW lists_of_empty2(0,1, 1, LCW{LCW{},LCW{no_use_num, no_use_num}});
+    test::lists_column_wrapper<T, int32_t> list{{std::move(lists_of_lists_of_empty), std::move(lists_of_empty2), LCW{}}, valids.begin()};
+#else
     test::lists_column_wrapper<T, int32_t> list{{{{LCW{}}}, {LCW{}}, LCW{}}, valids.begin()};
+#endif
 
     lists_column_view lcv(list);
     EXPECT_EQ(lcv.size(), 3);
@@ -1001,7 +1056,14 @@ TYPED_TEST(ListColumnWrapperTestTyped, IncompleteHierarchies)
   {
     // { null, null, null }
     std::vector<bool> valids{false, false, false};
+#ifdef MGPU_BUILD
+    LCW lists_of_empty(0,1, 1, LCW{LCW{},LCW{no_use_num, no_use_num}});
+    LCW lists_of_lists_of_empty(0,1, 2, LCW{ std::move(lists_of_empty), LCW{LCW{0,1},{no_use_num, no_use_num}} });
+    LCW lists_of_empty2(0,1, 1, LCW{LCW{},LCW{no_use_num, no_use_num}});
+    test::lists_column_wrapper<T, int32_t> list{{std::move(lists_of_lists_of_empty), std::move(lists_of_empty2), LCW{}}, valids.begin()};
+#else
     test::lists_column_wrapper<T, int32_t> list{{{{LCW{}}}, {LCW{}}, LCW{}}, valids.begin()};
+#endif
 
     lists_column_view lcv(list);
     EXPECT_EQ(lcv.size(), 3);
@@ -1030,7 +1092,14 @@ TYPED_TEST(ListColumnWrapperTestTyped, IncompleteHierarchies)
   {
     // { null, null, null }
     std::vector<bool> valids{false, false, false};
+#ifdef MGPU_BUILD
+    LCW lists_of_empty(0,1, 1, LCW{LCW{},LCW{no_use_num, no_use_num}});
+    LCW lists_of_lists_of_empty(0,1, 2, LCW{ std::move(lists_of_empty), LCW{LCW{0,1},{no_use_num, no_use_num}} });
+    LCW lists_of_empty2(0,1, 1, LCW{LCW{},LCW{no_use_num, no_use_num}});
+    test::lists_column_wrapper<T, int32_t> list{{LCW{}, std::move(lists_of_lists_of_empty), std::move(lists_of_empty2)}, valids.begin()};
+#else
     test::lists_column_wrapper<T, int32_t> list{{LCW{}, {{LCW{}}}, {LCW{}}}, valids.begin()};
+#endif
 
     lists_column_view lcv(list);
     EXPECT_EQ(lcv.size(), 3);
@@ -1063,7 +1132,14 @@ TYPED_TEST(ListColumnWrapperTestTyped, IncompleteHierarchies)
   {
     // { {null}, {{}}, {} }
     std::vector<bool> valids{false};
+#ifdef MGPU_BUILD
+    LCW lists_of_empty(0,1, 1, LCW{LCW{},LCW{no_use_num, no_use_num}});
+    LCW lists_of_lists_of_empty(0,1, 2, LCW{ std::move(lists_of_empty), LCW{LCW{0,1},{no_use_num, no_use_num}} });
+    LCW lists_of_empty2(0,1, 1, LCW{LCW{},LCW{no_use_num, no_use_num}});
+    test::lists_column_wrapper<T, int32_t> list{{{std::move(lists_of_lists_of_empty)}, valids.begin()}, std::move(lists_of_empty2), LCW{}};
+#else
     test::lists_column_wrapper<T, int32_t> list{{{{LCW{}}}, valids.begin()}, {LCW{}}, LCW{}};
+#endif
 
     lists_column_view lcv(list);
     EXPECT_EQ(lcv.size(), 3);
@@ -1105,8 +1181,16 @@ TYPED_TEST(ListColumnWrapperTestTyped, IncompleteHierarchies)
 
   {
     // { {{{1, 2, 3}, {4, 5}}}, {{}, {{}}}, {}, {{}, {}} }
+#ifdef MGPU_BUILD
+    LCW lists_of_empty(0,1, 1, LCW{LCW{},LCW{no_use_num, no_use_num}});
+    LCW lists_of_lists_of_empty(0,1, 2, LCW{ std::move(lists_of_empty), LCW{LCW{0,1},{no_use_num, no_use_num}} });
+    LCW lists_of_empty2(0,1, 1, LCW{LCW{},LCW{no_use_num, no_use_num}});
+    cudf::test::lists_column_wrapper<T, int32_t> list{
+      {{{1, 2, 3}, {4, 5}}}, {LCW{}, std::move(lists_of_empty2)}, LCW{}, {LCW{}, LCW{}}};
+#else
     cudf::test::lists_column_wrapper<T, int32_t> list{
       {{{1, 2, 3}, {4, 5}}}, {LCW{}, {LCW{}}}, LCW{}, {LCW{}, LCW{}}};
+#endif
     lists_column_view lcv(list);
     EXPECT_EQ(lcv.size(), 4);
 
@@ -1420,9 +1504,9 @@ TYPED_TEST(ListColumnWrapperTestTyped, ListsOfStructsWithValidity)
 
   // Check if child column is unchanged.
 
-  auto expected_numeric_column = test::fixed_width_column_wrapper<T, int32_t>{
-    {1, 2, 3, 4, 5, 6, 7, 8}, {1, 1, 1, 1, 0, 0, 0, 0}};
-  auto expected_bool_column = test::fixed_width_column_wrapper<bool>{1, 1, 1, 1, 0, 0, 0, 0};
+  auto expected_numeric_column =
+    test::fixed_width_column_wrapper<T, int32_t>{{1, 2, 3, 4}, {1, 1, 1, 1}};
+  auto expected_bool_column = test::fixed_width_column_wrapper<bool>{1, 1, 1, 1};
   auto expected_struct_column =
     test::structs_column_wrapper{{expected_numeric_column, expected_bool_column}}.release();
 
@@ -1507,9 +1591,9 @@ TYPED_TEST(ListColumnWrapperTestTyped, ListsOfListsOfStructsWithValidity)
 
   // Check if child column is unchanged.
 
-  auto expected_numeric_column = test::fixed_width_column_wrapper<T, int32_t>{
-    {1, 2, 3, 4, 5, 6, 7, 8}, {1, 1, 1, 1, 0, 0, 0, 0}};
-  auto expected_bool_column = test::fixed_width_column_wrapper<bool>{1, 1, 1, 1, 0, 0, 0, 0};
+  auto expected_numeric_column =
+    test::fixed_width_column_wrapper<T, int32_t>{{1, 2, 3, 4}, {1, 1, 1, 1}};
+  auto expected_bool_column = test::fixed_width_column_wrapper<bool>{1, 1, 1, 1};
   auto expected_struct_column =
     test::structs_column_wrapper{{expected_numeric_column, expected_bool_column}}.release();
 

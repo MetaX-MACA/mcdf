@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021-2022, NVIDIA CORPORATION.
+ * Copyright (c) 2021-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -36,7 +36,7 @@ struct DataChunkSourceTest : public BaseFixture {
 std::string chunk_to_host(const cudf::io::text::device_data_chunk& chunk)
 {
   std::string result(chunk.size(), '\0');
-  cudaMemcpy(result.data(), chunk.data(), chunk.size(), cudaMemcpyDeviceToHost);
+  CUDF_CUDA_TRY(cudaMemcpy(result.data(), chunk.data(), chunk.size(), cudaMemcpyDefault));
   return result;
 }
 
@@ -225,6 +225,10 @@ void write_bgzip(std::ostream& output_stream,
 
 TEST_F(DataChunkSourceTest, BgzipSource)
 {
+// #ifndef ENABLE_NVCOMP
+//   // gzip will use nvcomp to decompress.
+//   GTEST_SKIP();
+// #endif
   auto const filename = temp_env->get_temp_filepath("bgzip_source");
   std::string input{"bananarama"};
   input.reserve(input.size() << 25);
@@ -244,6 +248,10 @@ TEST_F(DataChunkSourceTest, BgzipSource)
 
 TEST_F(DataChunkSourceTest, BgzipSourceVirtualOffsets)
 {
+// #ifndef ENABLE_NVCOMP
+//   // gzip will use nvcomp to decompress.
+//   GTEST_SKIP();
+// #endif
   auto const filename = temp_env->get_temp_filepath("bgzip_source_offsets");
   std::string input{"bananarama"};
   input.reserve(input.size() << 25);
@@ -284,6 +292,10 @@ TEST_F(DataChunkSourceTest, BgzipSourceVirtualOffsets)
 
 TEST_F(DataChunkSourceTest, BgzipSourceVirtualOffsetsSingleGZipBlock)
 {
+// #ifndef ENABLE_NVCOMP
+//   // gzip will use nvcomp to decompress.
+//   GTEST_SKIP();
+// #endif
   auto const filename = temp_env->get_temp_filepath("bgzip_source_offsets_single_block");
   std::string const input{"collection unit brings"};
   std::string const head_garbage{"garbage"};
@@ -305,6 +317,10 @@ TEST_F(DataChunkSourceTest, BgzipSourceVirtualOffsetsSingleGZipBlock)
 
 TEST_F(DataChunkSourceTest, BgzipSourceVirtualOffsetsSingleChunk)
 {
+// #ifndef ENABLE_NVCOMP
+//   // gzip will use nvcomp to decompress.
+//   GTEST_SKIP();
+// #endif
   auto const filename = temp_env->get_temp_filepath("bgzip_source_offsets_single_chunk");
   std::string const input{"collection unit brings"};
   std::string const head_garbage{"garbage"};
@@ -332,6 +348,10 @@ TEST_F(DataChunkSourceTest, BgzipSourceVirtualOffsetsSingleChunk)
 
 TEST_F(DataChunkSourceTest, BgzipCompressedSourceVirtualOffsets)
 {
+// #ifndef ENABLE_NVCOMP
+//   // gzip will use nvcomp to decompress.
+//   GTEST_SKIP();
+// #endif
   auto const filename = temp_env->get_temp_filepath("bgzip_source_compressed_offsets");
   std::string input{"bananarama"};
   input.reserve(input.size() << 25);
@@ -370,6 +390,10 @@ TEST_F(DataChunkSourceTest, BgzipCompressedSourceVirtualOffsets)
 
 TEST_F(DataChunkSourceTest, BgzipSourceVirtualOffsetsSingleCompressedGZipBlock)
 {
+// #ifndef ENABLE_NVCOMP
+//   // gzip will use nvcomp to decompress.
+//   GTEST_SKIP();
+// #endif
   auto const filename = temp_env->get_temp_filepath("bgzip_source_offsets_single_compressed_block");
   std::string const input{"collection unit brings"};
   std::string const head_garbage(10000, 'g');

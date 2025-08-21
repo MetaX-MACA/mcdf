@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -23,6 +27,10 @@
 #include <cudf/column/column_view.hpp>
 #include <cudf/detail/utilities/integer_utils.hpp>
 
+#ifdef MGPU_BUILD
+#include <cuda/std/type_traits>
+#else
+#endif
 #include <rmm/cuda_stream_view.hpp>
 #include <rmm/exec_policy.hpp>
 
@@ -33,7 +41,11 @@ namespace compiled {
 template <typename BinaryOperator, typename TypeLhs, typename TypeRhs>
 constexpr bool is_bool_result()
 {
+#ifdef MGPU_BUILD
+  using ReturnType = cuda::std::invoke_result_t<BinaryOperator, TypeLhs, TypeRhs>;
+#else
   using ReturnType = std::invoke_result_t<BinaryOperator, TypeLhs, TypeRhs>;
+#endif
   return std::is_same_v<bool, ReturnType>;
 }
 
@@ -73,9 +85,9 @@ struct typed_casted_writer {
                          (is_fixed_point<FromType>() or
                           std::is_constructible_v<Element, FromType>)) {
       if constexpr (is_fixed_point<FromType>())
-        col.data<Element::rep>()[i] = val.rescaled(numeric::scale_type{col.type().scale()}).value();
+        col.data<typename Element::rep>()[i] = val.rescaled(numeric::scale_type{col.type().scale()}).value();
       else
-        col.data<Element::rep>()[i] = Element{val, numeric::scale_type{col.type().scale()}}.value();
+        col.data<typename Element::rep>()[i] = Element{val, numeric::scale_type{col.type().scale()}}.value();
     }
   }
 };
@@ -97,7 +109,12 @@ struct ops_wrapper {
   template <typename TypeCommon>
   __device__ void operator()(size_type i)
   {
+
+#ifdef MGPU_BUILD
+    if constexpr (cuda::std::is_invocable_v<BinaryOperator, TypeCommon, TypeCommon>) {
+#else
     if constexpr (std::is_invocable_v<BinaryOperator, TypeCommon, TypeCommon>) {
+#endif
       TypeCommon x =
         type_dispatcher(lhs.type(), type_casted_accessor<TypeCommon>{}, i, lhs, is_lhs_scalar);
       TypeCommon y =
@@ -121,7 +138,11 @@ struct ops_wrapper {
           return BinaryOperator{}.template operator()<TypeCommon, TypeCommon>(x, y);
         }
         // To suppress nvcc warning
+#ifdef MGPU_BUILD
+        return cuda::std::invoke_result_t<BinaryOperator, TypeCommon, TypeCommon>{};
+#else
         return std::invoke_result_t<BinaryOperator, TypeCommon, TypeCommon>{};
+#endif
       }();
       if constexpr (is_bool_result<BinaryOperator, TypeCommon, TypeCommon>())
         out.element<decltype(result)>(i) = result;
@@ -148,7 +169,11 @@ struct ops2_wrapper {
   __device__ void operator()(size_type i)
   {
     if constexpr (!has_common_type_v<TypeLhs, TypeRhs> and
+#ifdef MGPU_BUILD
+                  cuda::std::is_invocable_v<BinaryOperator, TypeLhs, TypeRhs>) {
+#else
                   std::is_invocable_v<BinaryOperator, TypeLhs, TypeRhs>) {
+#endif
       TypeLhs x   = lhs.element<TypeLhs>(is_lhs_scalar ? 0 : i);
       TypeRhs y   = rhs.element<TypeRhs>(is_rhs_scalar ? 0 : i);
       auto result = [&]() {
@@ -170,7 +195,11 @@ struct ops2_wrapper {
           return BinaryOperator{}.template operator()<TypeLhs, TypeRhs>(x, y);
         }
         // To suppress nvcc warning
+#ifdef MGPU_BUILD
+        return cuda::std::invoke_result_t<BinaryOperator, TypeLhs, TypeRhs>{};
+#else
         return std::invoke_result_t<BinaryOperator, TypeLhs, TypeRhs>{};
+#endif
       }();
       if constexpr (is_bool_result<BinaryOperator, TypeLhs, TypeRhs>())
         out.element<decltype(result)>(i) = result;
@@ -282,7 +311,7 @@ void apply_binary_op(mutable_column_view& out,
                      rmm::cuda_stream_view stream)
 {
   auto common_dtype = get_common_type(out.type(), lhs.type(), rhs.type());
-
+  
   auto lhsd = column_device_view::create(lhs, stream);
   auto rhsd = column_device_view::create(rhs, stream);
   auto outd = mutable_column_device_view::create(out, stream);

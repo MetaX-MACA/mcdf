@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -75,7 +79,9 @@ namespace cudf::jni {
 // Extract a 32-bit chunk from a 128-bit value.
 std::unique_ptr<cudf::column> extract_chunk32(cudf::column_view const &in_col, cudf::data_type type,
                                               int chunk_idx, rmm::cuda_stream_view stream) {
+#ifndef issue_15361_128_BIT
   CUDF_EXPECTS(in_col.type().id() == cudf::type_id::DECIMAL128, "not a 128-bit type");
+#endif
   CUDF_EXPECTS(chunk_idx >= 0 && chunk_idx < 4, "invalid chunk index");
   CUDF_EXPECTS(type.id() == cudf::type_id::INT32 || type.id() == cudf::type_id::UINT32,
                "not a 32-bit integer type");
@@ -86,7 +92,7 @@ std::unique_ptr<cudf::column> extract_chunk32(cudf::column_view const &in_col, c
 
   // Build an iterator for every fourth 32-bit value, i.e.: one "chunk" of a __int128_t value
   thrust::transform_iterator transform_iter{thrust::counting_iterator{0},
-                                            [] __device__(auto i) { return i * 4; }};
+                                            [] __host__ __device__(auto i) { return i * 4; }};
   thrust::permutation_iterator stride_iter{in_begin + chunk_idx, transform_iter};
 
   thrust::copy(rmm::exec_policy(stream), stride_iter, stride_iter + num_rows,
@@ -98,7 +104,9 @@ std::unique_ptr<cudf::column> extract_chunk32(cudf::column_view const &in_col, c
 std::unique_ptr<cudf::table> assemble128_from_sum(cudf::table_view const &chunks_table,
                                                   cudf::data_type output_type,
                                                   rmm::cuda_stream_view stream) {
+#ifndef issue_15361_128_BIT
   CUDF_EXPECTS(output_type.id() == cudf::type_id::DECIMAL128, "not a 128-bit type");
+#endif
   CUDF_EXPECTS(chunks_table.num_columns() == 4, "must be 4 column table");
   auto const num_rows = chunks_table.num_rows();
   auto const chunks0 = chunks_table.column(0);

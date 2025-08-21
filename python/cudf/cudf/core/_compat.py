@@ -1,4 +1,6 @@
-# Copyright (c) 2020-2022, NVIDIA CORPORATION.
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
+# Copyright (c) 2020-2023, NVIDIA CORPORATION.
 
 import pandas as pd
 from packaging import version
@@ -12,3 +14,4 @@ PANDAS_GE_133 = PANDAS_VERSION >= version.parse("1.3.3")
 PANDAS_GE_134 = PANDAS_VERSION >= version.parse("1.3.4")
 PANDAS_LT_140 = PANDAS_VERSION < version.parse("1.4.0")
 PANDAS_GE_150 = PANDAS_VERSION >= version.parse("1.5.0")
+PANDAS_LT_153 = PANDAS_VERSION < version.parse("1.5.3")

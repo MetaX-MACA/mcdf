@@ -1,5 +1,5 @@
 # =============================================================================
-# Copyright (c) 2018-2022, NVIDIA CORPORATION.
+# Copyright (c) 2018-2023, NVIDIA CORPORATION.
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
 # in compliance with the License. You may obtain a copy of the License at
@@ -14,6 +14,10 @@
 
 cmake_minimum_required(VERSION 3.23.1 FATAL_ERROR)
 
+if(DEFINED ENV{RAPIDS_CMAKE_BREANCH})
+  set(rapids-cmake-branch $ENV{RAPIDS_CMAKE_BREANCH})
+endif()
+
 include(../fetch_rapids.cmake)
 include(rapids-cmake)
 include(rapids-cpm)
@@ -23,9 +27,24 @@ include(rapids-find)
 
 rapids_cuda_init_architectures(CUDF)
 
+option(MGPU_BUILD "Build on MGPU" ON)
+option(BUILD_TESTONLY "Build gtest with compiled or downloaded libcudf.so " OFF)
+if(MGPU_BUILD)
+  if(DEFINED ENV{MACA_PATH})
+    set(WCUDA_PATH $ENV{MACA_PATH}/tools/cu-bridge)
+  else()
+    message(FATAL_ERROR "Please set env parameter MACA_PATH")
+  endif()
+
+  set(CMAKE_MODULE_PATH "${WCUDA_PATH}/cmake_module/maca")
+endif()
+if(DEFINED ENV{BUILD_WITHOUT_REAL_GPU})
+  option(NO_JITIFY_PREPROCESS_RUN "build without real gpu hardware, but driver is needed." ON)
+endif()
+
 project(
   CUDF
-  VERSION 23.02.00
+  VERSION 2.0.12.3
   LANGUAGES C CXX CUDA
 )
 if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA" AND CMAKE_CUDA_COMPILER_VERSION VERSION_LESS 11.5)
@@ -42,11 +61,17 @@ set(THREADS_PREFER_PTHREAD_FLAG ON)
 
 # ##################################################################################################
 # * build options ---------------------------------------------------------------------------------
+option(MGPU_BUILD "Build on MGPU" ON)
 
-option(USE_NVTX "Build with NVTX support" ON)
+if(MGPU_BUILD)
+  option(USE_NVTX "Build with NVTX support" OFF)# not support nvtx now.
+else()
+  option(USE_NVTX "Build with NVTX support" ON)#support on mgpu
+endif()
 option(BUILD_TESTS "Configure CMake to build tests" ON)
 option(BUILD_BENCHMARKS "Configure CMake to build (google & nvbench) benchmarks" OFF)
 option(BUILD_SHARED_LIBS "Build cuDF shared libraries" ON)
+option(BUILD_STATIC_MW_LIBS "Build cuDF static libraries meanwhile building shared libraries" ON)
 option(JITIFY_USE_CACHE "Use a file cache for JIT compiled kernels" ON)
 option(CUDF_BUILD_TESTUTIL "Whether to build the test utilities contained in libcudf" ON)
 mark_as_advanced(CUDF_BUILD_TESTUTIL)
@@ -72,11 +97,22 @@ option(CUDA_WARNINGS_AS_ERRORS "Enable -Werror=all-warnings for all CUDA compila
 # cudart can be statically linked or dynamically linked. The python ecosystem wants dynamic linking
 option(CUDA_STATIC_RUNTIME "Statically link the CUDA runtime" OFF)
 option(USE_LIBARROW_FROM_PYARROW "Use the libarrow contained within pyarrow." OFF)
+# pyarrow use _GLIBCXX_USE_CXX11_ABI=0  will cause cudf cxx11=0. will cause undefined reference to gtest(compile separeate) cxx11 symbol. 
+# change to conda arrow temp.
 mark_as_advanced(USE_LIBARROW_FROM_PYARROW)
 
-message(VERBOSE "CUDF: Build with NVTX support: ${USE_NVTX}")
-message(VERBOSE "CUDF: Configure CMake to build tests: ${BUILD_TESTS}")
-message(VERBOSE "CUDF: Configure CMake to build (google & nvbench) benchmarks: ${BUILD_BENCHMARKS}")
+if(MGPU_BUILD)
+  option(ENABLE_PDEDC_NOT_SUPPORT_TEMP "Disable some unfinished code when build on MGPU, turn on when bug fixed. or dep support mgpu" OFF)
+  option(ENABLE_JITIFY "Disable jitify when build on MGPU" ON)
+  option(ENABLE_CUCO "Disable cucollection when build on MGPU" ON)
+  option(ENABLE_NVCOMP "Enable nvcomp when build on MGPU" OFF)
+else()
+  option(ENABLE_PDEDC_NOT_SUPPORT_TEMP "Disable some unfinished code when build on MGPU" ON)
+  option(ENABLE_JITIFY "Disable jitify when build on MGPU" ON)
+  option(ENABLE_CUCO "Disable jitify when build on MGPU" ON)
+  option(ENABLE_NVCOMP "Enable nvcomp when build on MGPU" ON)
+endif()
+
 message(VERBOSE "CUDF: Build cuDF shared libraries: ${BUILD_SHARED_LIBS}")
 message(VERBOSE "CUDF: Use a file cache for JIT compiled kernels: ${JITIFY_USE_CACHE}")
 message(VERBOSE "CUDF: Build and statically link Arrow libraries: ${CUDF_USE_ARROW_STATIC}")
@@ -126,6 +162,8 @@ endif()
 # * conda environment -----------------------------------------------------------------------------
 rapids_cmake_support_conda_env(conda_env MODIFY_PREFIX_PATH)
 
+# mgpu not use cuda toolkit. some dep such as rmm cucollection need remove too.this will cause cmake define loop error.
+if(NOT MGPU_BUILD)
 # ##################################################################################################
 # * compiler options ------------------------------------------------------------------------------
 rapids_find_package(
@@ -133,6 +171,12 @@ rapids_find_package(
   BUILD_EXPORT_SET cudf-exports
   INSTALL_EXPORT_SET cudf-exports
 )
+else()
+  set(CUDAToolkit_INCLUDE_DIRS ${WCUDA_PATH}/include/)
+  set(CUDAToolkit_LIBRARY_DIR $ENV{MACA_PATH}/lib)
+  set(CUDF_CUDA_FLAGS "-Xcompiler=-fPIC -std=c++17")
+  set(CXX_FLAGS "-Xcompiler=-fPIC -std=c++17")
+endif()
 include(cmake/Modules/ConfigureCUDA.cmake) # set other CUDA compilation flags
 
 # ##################################################################################################
@@ -152,39 +196,90 @@ endif()
 
 # add third party dependencies using CPM
 rapids_cpm_init()
-# find jitify
-include(cmake/thirdparty/get_jitify.cmake)
-# find nvCOMP
-include(cmake/thirdparty/get_nvcomp.cmake)
-# find thrust/cub
-include(cmake/thirdparty/get_thrust.cmake)
+
+if(ENABLE_JITIFY)
+  # not fix jitify temp
+  # find jitify
+  include(cmake/thirdparty/get_jitify.cmake)
+endif()
+
+if(ENABLE_PDEDC_NOT_SUPPORT_TEMP)
+endif()
+
+if(ENABLE_NVCOMP)
+  #include cuda toolkit . which will cause cuda-11.5 included , cause redefine
+  # find nvCOMP
+  include(cmake/thirdparty/get_nvcomp.cmake)
+endif()
+if(NOT MGPU_BUILD)
+  # find thrust/cub
+  include(cmake/thirdparty/get_thrust.cmake)
+endif()
 # find rmm
-include(cmake/thirdparty/get_rmm.cmake)
+# rmm c donot have a pkg. use source code instead
+# include(cmake/thirdparty/get_rmm.cmake)
+find_package(rmm REQUIRED)
+message(WARNING " rmm found ${rmm_FOUND} include ${rmm_INCLUDE_DIRS} lib ${rmm_LIBRARIES} dir ${rmm_DIR}")
 # find arrow
 include(cmake/thirdparty/get_arrow.cmake)
 # find dlpack
 include(cmake/thirdparty/get_dlpack.cmake)
-# find libcu++
-include(${rapids-cmake-dir}/cpm/libcudacxx.cmake)
-rapids_cpm_libcudacxx(BUILD_EXPORT_SET cudf-exports INSTALL_EXPORT_SET cudf-exports)
-# find cuCollections Should come after including thrust and libcudacxx
-include(cmake/thirdparty/get_cucollections.cmake)
+
+if(NOT MGPU_BUILD)
+  # find libcu++
+  include(${rapids-cmake-dir}/cpm/libcudacxx.cmake)
+  rapids_cpm_libcudacxx(BUILD_EXPORT_SET cudf-exports INSTALL_EXPORT_SET cudf-exports)
+else()
+  set(libcudacxx_raw_includes ${WCUDA_PATH}/include/)
+endif()
+
+if(ENABLE_CUCO)
+  #include cuda toolkit . which will cause cuda-11.5 included , cause redefine
+  # find cuCollections Should come after including thrust and libcudacxx
+  include(cmake/thirdparty/get_cucollections.cmake)
+endif()
 # find or install GoogleTest
 if(CUDF_BUILD_TESTUTIL)
   include(cmake/thirdparty/get_gtest.cmake)
 endif()
+
+if(ENABLE_JITIFY)
 # preprocess jitify-able kernels
 include(cmake/Modules/JitifyPreprocessKernels.cmake)
-# find cuFile
-include(cmake/thirdparty/get_cufile.cmake)
-# find KvikIO
-include(cmake/thirdparty/get_kvikio.cmake)
+endif()
 
+if(ENABLE_PDEDC_NOT_SUPPORT_TEMP)
+
+  # find cuFile
+  include(cmake/thirdparty/get_cufile.cmake)
+  # find KvikIO
+  include(cmake/thirdparty/get_kvikio.cmake)
+endif()
+
+# some include will change CMAKE_CXX_COMPILER which is a cache cmake var. this will make set not work. so set this at here. not xxx.cmake.
+if(MGPU_BUILD)
+  unset(CMAKE_CXX_COMPILER)
+  unset(CMAKE_C_COMPILER)
+  unset(CMAKE_CUDA_COMPILER)
+  set(CMAKE_CUDA_COMPILER "${WCUDA_PATH}/bin/cucc")
+  set(CMAKE_CXX_COMPILER "${WCUDA_PATH}/bin/cucc")
+  set(CMAKE_C_COMPILER "${WCUDA_PATH}/bin/cucc")
+  set(CMAKE_MODULE_PATH="${WCUDA_PATH}/cmake_module/maca")
+
+  set(CMAKE_LINKER "${WCUDA_PATH}/bin/cucc")
+  set(CMAKE_CUDA_LINK_EXECUTABLE "<CMAKE_LINKER> <OBJECTS> -o <TARGET> <LINK_LIBRARIES>")
+
+  set(CMAKE_LINKER "${WCUDA_PATH}/bin/cucc")
+  set(CMAKE_CUDA_LINK_EXECUTABLE "<CMAKE_LINKER> <OBJECTS> -o <TARGET> <LINK_LIBRARIES>")
+endif()
 # Workaround until https://github.com/rapidsai/rapids-cmake/issues/176 is resolved
 if(NOT BUILD_SHARED_LIBS)
   include("${rapids-cmake-dir}/export/find_package_file.cmake")
   list(APPEND METADATA_KINDS BUILD INSTALL)
-  list(APPEND dependencies KvikIO ZLIB nvcomp)
+  list(APPEND dependencies KvikIO ZLIB)
+if(ENABLE_NVCOMP)
+  list(APPEND dependencies nvcomp)
+endif()
   if(TARGET cufile::cuFile_interface)
     list(APPEND dependencies cuFile)
   endif()
@@ -202,48 +297,112 @@ endif()
 
 # ##################################################################################################
 # * library targets -------------------------------------------------------------------------------
+if(BUILD_TESTONLY)
+message(WARNING "this is build gtests only. please place libcudf.so on cpp dir ")
+else() # BUILD_TESTONLY
+if(ENABLE_JITIFY)
+  set(
+    JITIFY_SRC
+    src/binaryop/binaryop.cpp
+    src/binaryop/compiled/ATan2.cu
+    src/binaryop/compiled/Add.cu
+    src/binaryop/compiled/BitwiseAnd.cu
+    src/binaryop/compiled/BitwiseOr.cu
+    src/binaryop/compiled/BitwiseXor.cu
+    src/binaryop/compiled/Div.cu
+    src/binaryop/compiled/FloorDiv.cu
+    src/binaryop/compiled/Greater.cu
+    src/binaryop/compiled/GreaterEqual.cu
+    src/binaryop/compiled/IntPow.cu
+    src/binaryop/compiled/Less.cu
+    src/binaryop/compiled/LessEqual.cu
+    src/binaryop/compiled/LogBase.cu
+    src/binaryop/compiled/LogicalAnd.cu
+    src/binaryop/compiled/LogicalOr.cu
+    src/binaryop/compiled/Mod.cu
+    src/binaryop/compiled/Mul.cu
+    src/binaryop/compiled/NullEquals.cu
+    src/binaryop/compiled/NullLogicalAnd.cu
+    src/binaryop/compiled/NullLogicalOr.cu
+    src/binaryop/compiled/NullMax.cu
+    src/binaryop/compiled/NullMin.cu
+    src/binaryop/compiled/PMod.cu
+    src/binaryop/compiled/Pow.cu
+    src/binaryop/compiled/PyMod.cu
+    src/binaryop/compiled/ShiftLeft.cu
+    src/binaryop/compiled/ShiftRight.cu
+    src/binaryop/compiled/ShiftRightUnsigned.cu
+    src/binaryop/compiled/Sub.cu
+    src/binaryop/compiled/TrueDiv.cu
+    src/binaryop/compiled/binary_ops.cu
+    src/binaryop/compiled/equality_ops.cu
+    src/binaryop/compiled/util.cpp
+    src/transform/transform.cpp
+    src/jit/cache.cpp
+    src/jit/parser.cpp
+    src/jit/util.cpp
+    src/rolling/detail/rolling_collect_list.cu
+    src/rolling/detail/rolling_fixed_window.cu
+    src/rolling/detail/rolling_variable_window.cu
+    src/rolling/grouped_rolling.cu
+    src/rolling/range_window_bounds.cpp
+    src/rolling/rolling.cu
+  )
+else()
+  set(JITIFY_SRC "")
+endif()
 
+if(ENABLE_NVCOMP)
+  set(
+    NVCOMP_SRC
+    src/io/comp/brotli_dict.cpp
+    src/io/comp/cpu_unbz2.cpp
+    src/io/comp/debrotli.cu
+    src/io/comp/gpuinflate.cu
+    src/io/comp/nvcomp_adapter.cpp
+    src/io/comp/nvcomp_adapter.cu
+    src/io/comp/snap.cu
+    src/io/comp/uncomp.cpp
+    src/io/comp/unsnap.cu
+  )
+else()
+  set(
+    NVCOMP_SRC
+    src/io/comp/brotli_dict.cpp
+    src/io/comp/cpu_unbz2.cpp
+    src/io/comp/debrotli.cu
+    src/io/comp/gpuinflate.cu
+    src/io/comp/nvcomp_adapter.cpp
+    # src/io/comp/nvcomp_adapter.cu
+    src/io/comp/snap.cu
+    src/io/comp/uncomp.cpp
+    src/io/comp/unsnap.cu
+  )
+endif()
+
+# this file is for undefined symbol in run time.make some fake func to run.
+  set(
+    FAKE_CPP# FIXME this is for undefined symbol.
+    src/fake_func.cpp
+    src/fake_mgpu.cu
+  )
 add_library(
   cudf
+  src/sort/is_sorted.cu
+  src/sort/rank.cu
+  src/sort/segmented_sort.cu
+  src/sort/sort_column.cu
+  src/sort/sort.cu
+  src/sort/stable_segmented_sort.cu
+  src/sort/stable_sort_column.cu
+  src/sort/stable_sort.cu
   src/aggregation/aggregation.cpp
   src/aggregation/aggregation.cu
   src/aggregation/result_cache.cpp
   src/ast/expression_parser.cpp
   src/ast/expressions.cpp
-  src/binaryop/binaryop.cpp
-  src/binaryop/compiled/ATan2.cu
-  src/binaryop/compiled/Add.cu
-  src/binaryop/compiled/BitwiseAnd.cu
-  src/binaryop/compiled/BitwiseOr.cu
-  src/binaryop/compiled/BitwiseXor.cu
-  src/binaryop/compiled/Div.cu
-  src/binaryop/compiled/FloorDiv.cu
-  src/binaryop/compiled/Greater.cu
-  src/binaryop/compiled/GreaterEqual.cu
-  src/binaryop/compiled/IntPow.cu
-  src/binaryop/compiled/Less.cu
-  src/binaryop/compiled/LessEqual.cu
-  src/binaryop/compiled/LogBase.cu
-  src/binaryop/compiled/LogicalAnd.cu
-  src/binaryop/compiled/LogicalOr.cu
-  src/binaryop/compiled/Mod.cu
-  src/binaryop/compiled/Mul.cu
-  src/binaryop/compiled/NullEquals.cu
-  src/binaryop/compiled/NullLogicalAnd.cu
-  src/binaryop/compiled/NullLogicalOr.cu
-  src/binaryop/compiled/NullMax.cu
-  src/binaryop/compiled/NullMin.cu
-  src/binaryop/compiled/PMod.cu
-  src/binaryop/compiled/Pow.cu
-  src/binaryop/compiled/PyMod.cu
-  src/binaryop/compiled/ShiftLeft.cu
-  src/binaryop/compiled/ShiftRight.cu
-  src/binaryop/compiled/ShiftRightUnsigned.cu
-  src/binaryop/compiled/Sub.cu
-  src/binaryop/compiled/TrueDiv.cu
-  src/binaryop/compiled/binary_ops.cu
-  src/binaryop/compiled/equality_ops.cu
-  src/binaryop/compiled/util.cpp
+  ${JITIFY_SRC}
+  ${FAKE_CPP}
   src/labeling/label_bins.cu
   src/bitmask/null_mask.cu
   src/bitmask/is_element_valid.cpp
@@ -268,6 +427,7 @@ add_library(
   src/copying/slice.cu
   src/copying/split.cpp
   src/copying/segmented_shift.cu
+  # include/cudf/detail/nvtx/nvtx_wrapper_test.cpp # mgpu nvtx wrapper use header file impl.which will include multi times. will cause link error. add this file temp.
   src/datetime/datetime_ops.cu
   src/dictionary/add_keys.cu
   src/dictionary/decode.cu
@@ -287,8 +447,8 @@ add_library(
   src/groupby/groupby.cu
   src/groupby/hash/groupby.cu
   src/groupby/sort/aggregate.cpp
-  src/groupby/sort/group_argmax.cu
-  src/groupby/sort/group_argmin.cu
+  src/groupby/sort/group_argmax.cu 
+  src/groupby/sort/group_argmin.cu 
   src/groupby/sort/group_collect.cu
   src/groupby/sort/group_correlation.cu
   src/groupby/sort/group_count.cu
@@ -305,7 +465,7 @@ add_library(
   src/groupby/sort/group_sum.cu
   src/groupby/sort/scan.cpp
   src/groupby/sort/group_count_scan.cu
-  src/groupby/sort/group_max_scan.cu
+  src/groupby/sort/group_max_scan.cu 
   src/groupby/sort/group_min_scan.cu
   src/groupby/sort/group_rank_scan.cu
   src/groupby/sort/group_replace_nulls.cu
@@ -322,37 +482,30 @@ add_library(
   src/io/avro/avro.cpp
   src/io/avro/avro_gpu.cu
   src/io/avro/reader_impl.cu
-  src/io/comp/brotli_dict.cpp
-  src/io/comp/cpu_unbz2.cpp
-  src/io/comp/debrotli.cu
-  src/io/comp/gpuinflate.cu
-  src/io/comp/nvcomp_adapter.cpp
-  src/io/comp/nvcomp_adapter.cu
-  src/io/comp/snap.cu
-  src/io/comp/uncomp.cpp
-  src/io/comp/unsnap.cu
-  src/io/csv/csv_gpu.cu
+  ${NVCOMP_SRC}
+  src/io/csv/csv_gpu.cu 
   src/io/csv/durations.cu
   src/io/csv/reader_impl.cu
   src/io/csv/writer_impl.cu
   src/io/functions.cpp
-  src/io/json/json_column.cu
-  src/io/json/json_gpu.cu
-  src/io/json/json_tree.cu
-  src/io/json/nested_json_gpu.cu
+  src/io/json/json_column.cu 
+  src/io/json/json_gpu.cu 
+  src/io/json/json_tree.cu 
+  src/io/json/nested_json_gpu.cu 
   src/io/json/reader_impl.cu
   src/io/json/experimental/byte_range_info.cu
   src/io/json/experimental/read_json.cpp
+  src/io/json/write_json.cu
   src/io/orc/aggregate_orc_metadata.cpp
   src/io/orc/dict_enc.cu
   src/io/orc/orc.cpp
   src/io/orc/reader_impl.cu
   src/io/orc/stats_enc.cu
-  src/io/orc/stripe_data.cu
+  src/io/orc/stripe_data.cu 
   src/io/orc/stripe_enc.cu
   src/io/orc/stripe_init.cu
   src/io/orc/timezone.cpp
-  src/io/orc/writer_impl.cu
+  src/io/orc/writer_impl.cu 
   src/io/parquet/compact_protocol_reader.cpp
   src/io/parquet/compact_protocol_writer.cpp
   src/io/parquet/page_data.cu
@@ -379,9 +532,6 @@ add_library(
   src/io/utilities/parsing_utils.cu
   src/io/utilities/trie.cu
   src/io/utilities/type_conversion.cpp
-  src/jit/cache.cpp
-  src/jit/parser.cpp
-  src/jit/type.cpp
   src/join/conditional_join.cu
   src/join/cross_join.cu
   src/join/hash_join.cu
@@ -390,11 +540,11 @@ add_library(
   src/join/mixed_join.cu
   src/join/mixed_join_kernel.cu
   src/join/mixed_join_kernel_nulls.cu
-  src/join/mixed_join_kernels_semi.cu
+  src/join/mixed_join_kernels_semi.cu 
   src/join/mixed_join_semi.cu
   src/join/mixed_join_size_kernel.cu
   src/join/mixed_join_size_kernel_nulls.cu
-  src/join/mixed_join_size_kernels_semi.cu
+  src/join/mixed_join_size_kernels_semi.cu 
   src/join/semi_join.cu
   src/lists/contains.cu
   src/lists/combine/concatenate_list_elements.cu
@@ -411,17 +561,18 @@ add_library(
   src/lists/interleave_columns.cu
   src/lists/lists_column_factories.cu
   src/lists/lists_column_view.cu
+  src/lists/reverse.cu
   src/lists/segmented_sort.cu
   src/lists/sequences.cu
   src/lists/set_operations.cu
   src/lists/stream_compaction/apply_boolean_mask.cu
   src/lists/stream_compaction/distinct.cu
   src/lists/utilities.cu
-  src/merge/merge.cu
+  src/merge/merge.cu    
   src/partitioning/partitioning.cu
   src/partitioning/round_robin.cu
   src/quantiles/tdigest/tdigest.cu
-  src/quantiles/tdigest/tdigest_aggregation.cu
+  src/quantiles/tdigest/tdigest_aggregation.cu      
   src/quantiles/tdigest/tdigest_column_view.cpp
   src/quantiles/quantile.cu
   src/quantiles/quantiles.cu
@@ -452,31 +603,18 @@ add_library(
   src/reductions/var.cu
   src/replace/clamp.cu
   src/replace/nans.cu
-  src/replace/nulls.cu
-  src/replace/replace.cu
+  src/replace/nulls.cu 
+  src/replace/replace.cu 
   src/reshape/byte_cast.cu
   src/reshape/interleave_columns.cu
   src/reshape/tile.cu
-  src/rolling/detail/rolling_collect_list.cu
-  src/rolling/detail/rolling_fixed_window.cu
-  src/rolling/detail/rolling_variable_window.cu
-  src/rolling/grouped_rolling.cu
-  src/rolling/range_window_bounds.cpp
-  src/rolling/rolling.cu
   src/round/round.cu
   src/scalar/scalar.cpp
   src/scalar/scalar_factories.cpp
   src/search/contains_column.cu
   src/search/contains_scalar.cu
-  src/search/contains_table.cu
+  src/search/contains_table.cu    
   src/search/search_ordered.cu
-  src/sort/is_sorted.cu
-  src/sort/rank.cu
-  src/sort/segmented_sort.cu
-  src/sort/sort_column.cu
-  src/sort/sort.cu
-  src/sort/stable_sort_column.cu
-  src/sort/stable_sort.cu
   src/stream_compaction/apply_boolean_mask.cu
   src/stream_compaction/distinct.cu
   src/stream_compaction/distinct_count.cu
@@ -496,12 +634,12 @@ add_library(
   src/strings/combine/join_list_elements.cu
   src/strings/contains.cu
   src/strings/convert/convert_booleans.cu
-  src/strings/convert/convert_datetime.cu
+  src/strings/convert/convert_datetime.cu  
   src/strings/convert/convert_durations.cu
-  src/strings/convert/convert_fixed_point.cu
+  src/strings/convert/convert_fixed_point.cu    
   src/strings/convert/convert_floats.cu
   src/strings/convert/convert_hex.cu
-  src/strings/convert/convert_integers.cu
+  src/strings/convert/convert_integers.cu     
   src/strings/convert/convert_ipv4.cu
   src/strings/convert/convert_urls.cu
   src/strings/convert/convert_lists.cu
@@ -515,18 +653,20 @@ add_library(
   src/strings/filter_chars.cu
   src/strings/like.cu
   src/strings/padding.cu
-  src/strings/json/json_path.cu
-  src/strings/regex/regcomp.cpp
-  src/strings/regex/regexec.cpp
+  src/strings/json/json_path.cu     
+  src/strings/regex/regcomp.cpp   
+  src/strings/regex/regexec.cpp   
   src/strings/regex/regex_program.cpp
-  src/strings/repeat_strings.cu
+  src/strings/repeat_strings.cu   
   src/strings/replace/backref_re.cu
   src/strings/replace/multi_re.cu
   src/strings/replace/replace.cu
   src/strings/replace/replace_re.cu
+  src/strings/reverse.cu
   src/strings/search/findall.cu
   src/strings/search/find.cu
   src/strings/search/find_multiple.cu
+  src/strings/slice.cu
   src/strings/split/partition.cu
   src/strings/split/split.cu
   src/strings/split/split_re.cu
@@ -535,7 +675,6 @@ add_library(
   src/strings/strings_column_view.cpp
   src/strings/strings_scalar_factories.cpp
   src/strings/strip.cu
-  src/strings/substring.cu
   src/strings/translate.cu
   src/strings/utilities.cu
   src/strings/wrap.cu
@@ -568,16 +707,20 @@ add_library(
   src/transform/nans_to_nulls.cu
   src/transform/one_hot_encode.cu
   src/transform/row_bit_count.cu
-  src/transform/transform.cpp
   src/transpose/transpose.cu
-  src/unary/cast_ops.cu
-  src/unary/math_ops.cu
+  src/unary/cast_ops.cu     
+  src/unary/math_ops.cu 
   src/unary/nan_ops.cu
   src/unary/null_ops.cu
   src/utilities/default_stream.cpp
   src/utilities/traits.cpp
   src/utilities/type_checks.cpp
+  src/utilities/type_dispatcher.cpp
 )
+if (BUILD_STATIC_MW_LIBS)
+  add_library(cudf_static STATIC $<TARGET_OBJECTS:cudf>)
+  set_target_properties(cudf_static PROPERTIES OUTPUT_NAME "cudf")
+endif()
 
 # Anything that includes jitify needs to be compiled with _FILE_OFFSET_BITS=64 due to a limitation
 # in how conda builds glibc
@@ -612,6 +755,21 @@ target_compile_options(
                "$<$<COMPILE_LANGUAGE:CUDA>:${CUDF_CUDA_FLAGS}>"
 )
 
+if(DEFINED ENV{GCC_PATH_FOR_MCC})  # mgpucc find g++ headers from this path, default is /usr/include
+  target_compile_options(cudf PUBLIC -gcc-toolchain $ENV{GCC_PATH_FOR_MCC})
+endif()
+
+if(MGPU_BUILD)
+target_include_directories(
+  cudf
+  PUBLIC "$<BUILD_INTERFACE:${DLPACK_INCLUDE_DIR}>"
+         "$<BUILD_INTERFACE:${JITIFY_INCLUDE_DIR}>"
+         "$<BUILD_INTERFACE:${CUDF_SOURCE_DIR}/include>"
+         "$<BUILD_INTERFACE:${CUDF_GENERATED_INCLUDE_DIR}/include>"
+  PRIVATE "$<BUILD_INTERFACE:${CUDF_SOURCE_DIR}/src>"
+  INTERFACE "$<INSTALL_INTERFACE:include>"
+)
+else()
 # Specify include paths for the current target and dependents
 target_include_directories(
   cudf
@@ -622,7 +780,17 @@ target_include_directories(
   PRIVATE "$<BUILD_INTERFACE:${CUDF_SOURCE_DIR}/src>"
   INTERFACE "$<INSTALL_INTERFACE:include>"
 )
+endif()
 
+if(MGPU_BUILD)
+# this is include  mgpu include dir. for clangd usage.
+target_include_directories(
+  cudf
+  PRIVATE "$<BUILD_INTERFACE:$ENV{CUDA_PATH}/include>"
+          "$<BUILD_INTERFACE:$ENV{MACA_PATH}/include>"
+)
+
+endif()
 target_compile_definitions(
   cudf PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:${CUDF_CXX_DEFINITIONS}>"
               "$<BUILD_INTERFACE:$<$<COMPILE_LANGUAGE:CUDA>:${CUDF_CUDA_DEFINITIONS}>>"
@@ -657,22 +825,71 @@ endif()
 # Define spdlog level
 target_compile_definitions(cudf PUBLIC "SPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_${RMM_LOGGING_LEVEL}")
 
-# Compile stringified JIT sources first
-add_dependencies(cudf jitify_preprocess_run)
+if(MGPU_BUILD)
+  # Define MGPU_BUILD in code
+  target_compile_definitions(cudf PUBLIC "MGPU_BUILD")
+  target_compile_definitions(cudf PUBLIC "issue_12397")  # walk around jira issue-12397
+  target_compile_definitions(cudf PUBLIC "issue_12055")  # walk around jira issue-12055
+  target_compile_definitions(cudf PUBLIC "issue_12127")  # walk around jira issue-12127  __device__ --> __host__ __device__ 
+  target_compile_definitions(cudf PUBLIC "issue_12069")  # init_slot -->  this->init_slot
+  target_compile_definitions(cudf PUBLIC "issue_15361_128_BIT")  # 128bit not support ok by compiler and runtime now.
+  if (CMAKE_BUILD_TYPE STREQUAL "Release")
+    message(WARNING "Build Release mode: add ndebug manual.")
+    target_compile_definitions(cudf PUBLIC "NDEBUG")  # common compiler will add auto in release mode. but we need add manually. this option will remove assert in device.
+  endif()
+  target_compile_definitions(cudf PUBLIC "PERF_TUNING_GROUPBY_INLINE") # 
+  # target_compile_definitions(cudf PUBLIC "MGPU_TDRIVER_CASE_SPEEDUP")  # use small amount of col for cmodule case. real card don't need.
+  # we need cuda arch for add log for both host and device.
+  # target_compile_definitions(cudf PUBLIC "__CUDA_ARCH__")
+  # target_compile_definitions(libNVStrings PUBLIC "MGPU_BUILD")
+  # target_compile_definitions(libNVCategory PUBLIC "MGPU_BUILD")
+  # target_compile_definitions(libNVText PUBLIC "MGPU_BUILD")
+endif()
 
+if(ENABLE_JITIFY)
+  if(NO_JITIFY_PREPROCESS_RUN)
+    target_include_directories(
+      cudf
+      PRIVATE "$<BUILD_INTERFACE:${CUDF_SOURCE_DIR}/jit_data>"
+    )
+  else()
+    # Compile stringified JIT sources first
+    add_dependencies(cudf jitify_preprocess_run)
+  endif()
+  target_compile_definitions(cudf PUBLIC "ENABLE_JITIFY")
+endif()
+
+if(ENABLE_PDEDC_NOT_SUPPORT_TEMP)
 # Specify the target module library dependencies
 target_link_libraries(
   cudf
-  PUBLIC ${ARROW_LIBRARIES} libcudacxx::libcudacxx cudf::Thrust rmm::rmm
-  PRIVATE cuco::cuco ZLIB::ZLIB nvcomp::nvcomp kvikio::kvikio
+  PUBLIC ${ARROW_LIBRARIES} libcudacxx::libcudacxx cudf::Thrust 
+  PRIVATE cuco::cuco ZLIB::ZLIB kvikio::kvikio
           $<TARGET_NAME_IF_EXISTS:cuFile_interface>
 )
+else()
+# remove some lib for temp.need add back when bug all fixed.
+target_link_libraries(
+  cudf
+  PUBLIC ${ARROW_LIBRARIES}  
+  PRIVATE cuco::cuco ZLIB::ZLIB
+          $<TARGET_NAME_IF_EXISTS:cuFile_interface>
+)
+endif()
 
+if(ENABLE_NVCOMP)
+  target_link_libraries(
+    cudf
+    PRIVATE nvcomp::nvcomp
+  )
+endif()
 # Add Conda library, and include paths if specified
 if(TARGET conda_env)
   target_link_libraries(cudf PRIVATE conda_env)
 endif()
 
+if(NOT MGPU_BUILD)
+# mgpu not need cuda lib. which will cause ub
 if(CUDA_STATIC_RUNTIME)
   # Tell CMake what CUDA language runtime to use
   set_target_properties(cudf PROPERTIES CUDA_RUNTIME_LIBRARY Static)
@@ -683,6 +900,9 @@ else()
   set_target_properties(cudf PROPERTIES CUDA_RUNTIME_LIBRARY Shared)
   # Make sure to export to consumers what runtime we used
   target_link_libraries(cudf PUBLIC CUDA::cudart)
+endif()
+else()
+  target_link_libraries(cudf PRIVATE nvToolsExt)
 endif()
 
 file(
@@ -696,8 +916,15 @@ SECTIONS
 ]=]
 )
 target_link_options(cudf PRIVATE "$<HOST_LINK:${CUDF_BINARY_DIR}/fatbin.ld>")
+# if(DEFINED ENV{CONDA_BUILD_SYSROOT})
+#   target_link_options(cudf PRIVATE "$<HOST_LINK:-L$ENV{CONDA_BUILD_SYSROOT}/usr/lib>")
+# endif()
 
 add_library(cudf::cudf ALIAS cudf)
+if (BUILD_STATIC_MW_LIBS)
+  add_library(cudf::cudf_static ALIAS cudf_static)
+endif(BUILD_STATIC_MW_LIBS)
+endif() # BUILD_TESTONLY
 
 # ##################################################################################################
 # * tests and benchmarks --------------------------------------------------------------------------
@@ -734,15 +961,26 @@ if(CUDF_BUILD_TESTUTIL)
                         "$<BUILD_INTERFACE:$<$<COMPILE_LANGUAGE:CUDA>:${CUDF_CUDA_FLAGS}>>"
   )
 
+if(BUILD_TESTONLY)
+  message(WARNING "this is build gtests only. please place libcudf.so on cpp dir ")
+  find_library(cudf_LIBRARY libcudf.so ${CMAKE_CURRENT_LIST_DIR} )
+  target_link_libraries(
+    cudftestutil
+    PUBLIC GTest::gmock GTest::gtest Threads::Threads ${cudf_LIBRARY}
+    PRIVATE $<TARGET_NAME_IF_EXISTS:conda_env>
+  )
+else()
   target_link_libraries(
     cudftestutil
     PUBLIC GTest::gmock GTest::gtest Threads::Threads cudf
     PRIVATE $<TARGET_NAME_IF_EXISTS:conda_env>
   )
+endif()
 
   target_include_directories(
     cudftestutil PUBLIC "$<BUILD_INTERFACE:${CUDF_SOURCE_DIR}>"
                         "$<BUILD_INTERFACE:${CUDF_SOURCE_DIR}/src>"
+                        "$<BUILD_INTERFACE:${CUDF_SOURCE_DIR}/include>" # this is add for testonly mode 
   )
 
   add_library(cudf::cudftestutil ALIAS cudftestutil)
@@ -770,6 +1008,8 @@ endif()
 # * add benchmarks --------------------------------------------------------------------------------
 
 if(CUDF_BUILD_BENCHMARKS)
+  # // gbench need g++ to compile. so unset it.
+  unset(CMAKE_CXX_COMPILER)
   # Find or install GoogleBench
   include(${rapids-cmake-dir}/cpm/gbench.cmake)
   rapids_cpm_gbench()
@@ -780,49 +1020,88 @@ if(CUDF_BUILD_BENCHMARKS)
   set(CPM_DOWNLOAD_fmt TRUE)
   include(${rapids-cmake-dir}/cpm/nvbench.cmake)
   rapids_cpm_nvbench()
+  # // nvbench dep need g++ to compile. so reset to nvcc after here. if not cmake will recompile and ignore nvbench compile, which is misleading.
+  set(CMAKE_CXX_COMPILER "${WCUDA_PATH}/bin/cucc")
   add_subdirectory(benchmarks)
 endif()
 
 # ##################################################################################################
 # * install targets -------------------------------------------------------------------------------
-rapids_cmake_install_lib_dir(lib_dir)
+if(BUILD_TESTONLY)
+  message(WARNING "this is build gtests only. please place libcudf.so on cpp dir ")
+else() # BUILD_TESTONLY
+  if(DEFINED ENV{MXMAP_PY_WHEEL_VERSIONEER_OVERRIDE})
+    set(CPACK_PACKAGE_VERSION $ENV{MXMAP_PY_WHEEL_VERSIONEER_OVERRIDE})
+  else()
+    set(CPACK_PACKAGE_VERSION "2.0.12.3")
+  endif()
+  # package name will not work on component pkg
+  if(CMAKE_BUILD_TYPE MATCHES Release)
+    set(CPACK_PACKAGE_NAME mcdf)
+  else()
+    set(CPACK_PACKAGE_NAME mcdf-dev)
+  endif()
+  rapids_cmake_install_lib_dir(lib_dir)
+  cmake_host_system_information(RESULT DISTRIB_ID QUERY DISTRIB_ID)
+
+  # component name. not package name
+  set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME ${CPACK_PACKAGE_NAME})
+  string(TOUPPER "${CMAKE_INSTALL_DEFAULT_COMPONENT_NAME}" DEFAULT_COMP_UPPER)
+
+  # install target for cudf_base and the proxy libcudf.so
+  install(
+    TARGETS cudf
+    DESTINATION ${lib_dir}
+    EXPORT cudf-exports
+  )
+
+  install(DIRECTORY ${CUDF_SOURCE_DIR}/include/cudf DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+  install(DIRECTORY ${rmm_DIR}/../../../include/rmm DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+if (BUILD_STATIC_MW_LIBS)
+  install(
+    TARGETS cudf_static
+    DESTINATION ${lib_dir}
+  )
+
+  file(GLOB CUDF_JNI_NATIVE_HEADERS "${CUDF_SOURCE_DIR}/../java/src/main/native/include/*.hpp")
+  install(FILES ${CUDF_JNI_NATIVE_HEADERS} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/cudf_jni
+  )
+
+  file(GLOB CUDF_JNI_NATIVE_HEADERS "${CUDF_SOURCE_DIR}/../java/src/main/native/src/*.hpp")
+  install(FILES ${CUDF_JNI_NATIVE_HEADERS} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/cudf_jni)
+endif(BUILD_STATIC_MW_LIBS)
+  if(CUDF_BUILD_TESTUTIL)
+    # install nvtext and cudf_test only in testutil pkg.
+    install(DIRECTORY ${CUDF_SOURCE_DIR}/include/cudf_test DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+    install(DIRECTORY ${CUDF_SOURCE_DIR}/include/nvtext DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} COMPONENT Unspecified)
+    install(
+      TARGETS cudftestutil
+      DESTINATION ${lib_dir}
+      EXPORT cudf-testing-exports
+    )
+
+    install(
+      EXPORT cudf-testing-exports
+      FILE cudf-testing-targets.cmake
+      NAMESPACE cudf::
+      DESTINATION "${lib_dir}/cmake/cudf"
+    )
+
+    include("${rapids-cmake-dir}/export/write_dependencies.cmake")
+    rapids_export_write_dependencies(
+      INSTALL cudf-testing-exports
+      "${PROJECT_BINARY_DIR}/rapids-cmake/cudf/export/cudf-testing-dependencies.cmake"
+    )
+endif()
+# enable component packaging
+set(CPACK_MONOLITHIC_INSTALL OFF)
+get_cmake_property(CPACK_COMPONENTS_ALL COMPONENTS)
+message(WARNING "all component: ${CPACK_COMPONENTS_ALL}")
+set(CPACK_COMPONENTS_ALL Unspecified ${CPACK_PACKAGE_NAME})
+
+include(cmake/Modules/package_${DISTRIB_ID}.cmake)
 include(CPack)
 include(GNUInstallDirs)
-
-set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME cudf)
-
-# install target for cudf_base and the proxy libcudf.so
-install(
-  TARGETS cudf
-  DESTINATION ${lib_dir}
-  EXPORT cudf-exports
-)
-
-install(DIRECTORY ${CUDF_SOURCE_DIR}/include/cudf ${CUDF_SOURCE_DIR}/include/cudf_test
-                  ${CUDF_SOURCE_DIR}/include/nvtext DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-)
-
-if(CUDF_BUILD_TESTUTIL)
-  install(
-    TARGETS cudftestutil
-    DESTINATION ${lib_dir}
-    EXPORT cudf-testing-exports
-  )
-
-  install(
-    EXPORT cudf-testing-exports
-    FILE cudf-testing-targets.cmake
-    NAMESPACE cudf::
-    DESTINATION "${lib_dir}/cmake/cudf"
-  )
-
-  include("${rapids-cmake-dir}/export/write_dependencies.cmake")
-  rapids_export_write_dependencies(
-    INSTALL cudf-testing-exports
-    "${PROJECT_BINARY_DIR}/rapids-cmake/cudf/export/cudf-testing-dependencies.cmake"
-  )
-endif()
-
 set(doc_string
     [=[
 Provide targets for the cudf library.
@@ -851,13 +1130,13 @@ following IMPORTED GLOBAL  targets:
     ]=]
 )
 
-set(common_code_string
-    [=[
-if(NOT TARGET cudf::Thrust)
-  thrust_create_target(cudf::Thrust FROM_OPTIONS)
-endif()
-]=]
-)
+# set(common_code_string
+#     [=[
+# if(NOT TARGET cudf::Thrust)
+#   thrust_create_target(cudf::Thrust FROM_OPTIONS)
+# endif()
+# ]=]
+# )
 
 if(CUDF_ENABLE_ARROW_PARQUET)
   string(
@@ -868,7 +1147,7 @@ if(CUDF_ENABLE_ARROW_PARQUET)
     set(Parquet_DIR "${Arrow_DIR}")
   endif()
   set(ArrowDataset_DIR "${Arrow_DIR}")
-  find_dependency(ArrowDataset)
+  #  find_dependency(ArrowDataset)
   ]=]
   )
 endif()
@@ -901,12 +1180,13 @@ rapids_export(
 
 # ##################################################################################################
 # * build export -------------------------------------------------------------------------------
+# this string will output to cudf-testing-dependencies.cmake, which is used by other repo.some feature we don't support. so remove it.
 set(build_code_string
     [=[
 if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/cudf-testing-dependencies.cmake")
   include("${CMAKE_CURRENT_LIST_DIR}/cudf-testing-dependencies.cmake")
 endif()
-if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/cudf-testing-targets.cmake")
+if(EXISTS  "${CMAKE_CURRENT_LIST_DIR}/cudf-testing-targets.cmake")
   include("${CMAKE_CURRENT_LIST_DIR}/cudf-testing-targets.cmake")
 endif()
 ]=]
@@ -914,6 +1194,7 @@ endif()
 
 string(APPEND build_code_string "${common_code_string}")
 
+message("^^^^^ build_code_string is:\t ${build_code_string}")
 rapids_export(
   BUILD cudf
   EXPORT_SET cudf-exports
@@ -958,3 +1239,4 @@ add_custom_target(
 if(Thrust_SOURCE_DIR AND rmm_SOURCE_DIR)
   configure_file(scripts/load-pretty-printers.in load-pretty-printers @ONLY)
 endif()
+endif() # BUILD_TESTONLY

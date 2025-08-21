@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -89,7 +93,11 @@ std::pair<std::unique_ptr<cudf::table>, std::vector<cudf::size_type>> degenerate
   // iterator for partition index rotated right by start_partition positions:
   auto rotated_iter_begin = thrust::make_transform_iterator(
     thrust::make_counting_iterator<cudf::size_type>(0),
+#ifdef issue_12127
+    [num_partitions, start_partition] __host__ __device__(auto index) {
+#else
     [num_partitions, start_partition] __device__(auto index) {
+#endif
       return (index + num_partitions - start_partition) % num_partitions;
     });
 
@@ -131,7 +139,11 @@ std::pair<std::unique_ptr<cudf::table>, std::vector<cudf::size_type>> degenerate
     // this composes rotated_iter transform (above) iterator with
     // calculating number of edges of transposed bi-graph:
     auto nedges_iter_begin = thrust::make_transform_iterator(
+#ifdef issue_12127
+      rotated_iter_begin, [nrows] __host__ __device__(auto index) { return (index < nrows ? 1 : 0); });
+#else
       rotated_iter_begin, [nrows] __device__(auto index) { return (index < nrows ? 1 : 0); });
+#endif
 
     // offsets (part 2: compute partition offsets):
     rmm::device_uvector<cudf::size_type> partition_offsets(num_partitions, stream);
@@ -210,7 +222,11 @@ std::pair<std::unique_ptr<table>, std::vector<cudf::size_type>> round_robin_part
      max_partition_size,
      num_partitions_max_size,
      total_max_partitions_size,
+#ifdef issue_12127
+     delta] __host__ __device__(auto index0) {
+#else
      delta] __device__(auto index0) {
+#endif
       // rotate original index right by delta positions;
       // this is the effect of applying start_partition:
       //

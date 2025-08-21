@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -154,7 +158,11 @@ struct strings_tokenizer {
    * @param idx Index of the string to tokenize in the d_strings column.
    * @return The number of tokens for this string.
    */
+#ifdef issue_12127
+  __host__ __device__ cudf::size_type operator()(cudf::size_type idx)
+#else
   __device__ cudf::size_type operator()(cudf::size_type idx)
+#endif
   {
     if (d_strings.is_null(idx)) return 0;
     auto d_str = d_strings.element<cudf::string_view>(idx);

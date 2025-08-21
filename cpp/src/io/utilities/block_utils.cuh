@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2020, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -27,6 +31,12 @@ inline __device__ T shuffle(T var, int lane = 0)
 }
 
 template <typename T>
+inline __device__ T shuffle_l(T var, int lane = 0)
+{
+  return __shfl_sync(~0L, var, lane);
+}
+
+template <typename T>
 inline __device__ T shuffle_xor(T var, uint32_t delta)
 {
   return __shfl_xor_sync(~0, var, delta);
@@ -35,6 +45,8 @@ inline __device__ T shuffle_xor(T var, uint32_t delta)
 inline __device__ void syncwarp() { __syncwarp(); }
 
 inline __device__ uint32_t ballot(int pred) { return __ballot_sync(~0, pred); }
+
+inline __device__ uint64_t ballot_l(int pred) { return __ballot_sync(~0L, pred); }
 
 // Warp reduction helpers
 template <typename T>

@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -18,13 +22,13 @@
 
 namespace {
 
-#define CONTIGUOUS_TABLE_CLASS "ai/rapids/cudf/ContiguousTable"
+#define CONTIGUOUS_TABLE_CLASS "ai/mxmap/cudf/ContiguousTable"
 #define CONTIGUOUS_TABLE_FACTORY_SIG(param_sig) "(" param_sig ")L" CONTIGUOUS_TABLE_CLASS ";"
 
 jclass Contiguous_table_jclass;
 jmethodID From_packed_table_method;
 
-#define GROUP_BY_RESULT_CLASS "ai/rapids/cudf/ContigSplitGroupByResult"
+#define GROUP_BY_RESULT_CLASS "ai/mxmap/cudf/ContigSplitGroupByResult"
 jclass Contig_split_group_by_result_jclass;
 jfieldID Contig_split_group_by_result_groups_field;
 jfieldID Contig_split_group_by_result_uniq_key_columns_field;
@@ -68,7 +72,7 @@ bool cache_contig_split_group_by_result_jni(JNIEnv *env) {
   }
 
   Contig_split_group_by_result_groups_field =
-      env->GetFieldID(cls, "groups", "[Lai/rapids/cudf/ContiguousTable;");
+      env->GetFieldID(cls, "groups", "[Lai/mxmap/cudf/ContiguousTable;");
   if (Contig_split_group_by_result_groups_field == nullptr) {
     return false;
   }
@@ -135,7 +139,7 @@ native_jobjectArray<jobject> contiguous_table_array(JNIEnv *env, jsize length) {
 
 extern "C" {
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ContiguousTable_createPackedMetadata(
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_ContiguousTable_createPackedMetadata(
     JNIEnv *env, jclass, jlong j_table, jlong j_buffer_addr, jlong j_buffer_length) {
   JNI_NULL_CHECK(env, j_table, "input table is null", 0);
   try {
@@ -150,7 +154,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ContiguousTable_createPackedMetadata
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jobject JNICALL Java_ai_rapids_cudf_ContiguousTable_createMetadataDirectBuffer(
+JNIEXPORT jobject JNICALL Java_ai_mxmap_cudf_ContiguousTable_createMetadataDirectBuffer(
     JNIEnv *env, jclass, jlong j_metadata_ptr) {
   JNI_NULL_CHECK(env, j_metadata_ptr, "metadata is null", nullptr);
   try {
@@ -160,7 +164,7 @@ JNIEXPORT jobject JNICALL Java_ai_rapids_cudf_ContiguousTable_createMetadataDire
   CATCH_STD(env, nullptr);
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_ContiguousTable_closeMetadata(JNIEnv *env, jclass,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_ContiguousTable_closeMetadata(JNIEnv *env, jclass,
                                                                          jlong j_metadata_ptr) {
   JNI_NULL_CHECK(env, j_metadata_ptr, "metadata is null", );
   try {

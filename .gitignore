@@ -31,6 +31,7 @@ python/cudf/*/_cuda/*.cpp
 python/cudf/*.ipynb
 python/cudf/.ipynb_checkpoints
 python/*/record.txt
+python/cudf/cudf/core/udf/*.ptx
 python/cudf_kafka/*/_lib/**/*.cpp
 python/cudf_kafka/*/_lib/**/*.h
 python/custreamz/*/_lib/**/*.cpp
@@ -49,13 +50,14 @@ parts/
 sdist/
 var/
 wheels/
-_skbuild/
+_skbuild*/
 *.egg-info/
 .installed.cfg
 *.egg
 pip-log.txt
 pip-delete-this-directory.txt
 
+/asm/*
 # Unit test / coverage reports
 htmlcov/
 .tox/
@@ -78,6 +80,7 @@ CMakeFiles/
 Debug
 build/
 cpp/build/
+cpp/build*
 cpp/include/cudf/ipc_generated/*.h
 cpp/thirdparty/googletest/
 

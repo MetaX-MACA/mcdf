@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -121,8 +125,13 @@ std::unique_ptr<table> explode(table_view const& input_table,
   // Sliced columns may require rebasing of the offsets.
   auto offsets = explode_col.offsets_begin();
   // offsets + 1 here to skip the 0th offset, which removes a - 1 operation later.
+#ifdef issue_12127
+  auto offsets_minus_one = thrust::make_transform_iterator(
+    thrust::next(offsets), [offsets] __host__ __device__(auto i) { return (i - offsets[0]) - 1; });
+#else
   auto offsets_minus_one = thrust::make_transform_iterator(
     thrust::next(offsets), [offsets] __device__(auto i) { return (i - offsets[0]) - 1; });
+#endif
   auto counting_iter = thrust::make_counting_iterator(0);
 
   // This looks like an off-by-one bug, but what is going on here is that we need to reduce each
@@ -157,8 +166,14 @@ std::unique_ptr<table> explode_position(table_view const& input_table,
   // Sliced columns may require rebasing of the offsets.
   auto offsets = explode_col.offsets_begin();
   // offsets + 1 here to skip the 0th offset, which removes a - 1 operation later.
+#ifdef issue_12127
   auto offsets_minus_one = thrust::make_transform_iterator(
+    offsets + 1, [offsets] __host__ __device__(auto i) { return (i - offsets[0]) - 1; });
+#else
+auto offsets_minus_one = thrust::make_transform_iterator(
     offsets + 1, [offsets] __device__(auto i) { return (i - offsets[0]) - 1; });
+#endif
+
   auto counting_iter = thrust::make_counting_iterator(0);
 
   rmm::device_uvector<size_type> pos(sliced_child.size(), stream, mr);
@@ -232,9 +247,13 @@ std::unique_ptr<table> explode_outer(table_view const& input_table,
   rmm::device_uvector<size_type> pos(include_position ? gather_map_size : 0, stream, mr);
 
   // offsets + 1 here to skip the 0th offset, which removes a - 1 operation later.
+#ifdef issue_12127
+  auto offsets_minus_one = thrust::make_transform_iterator(
+    thrust::next(offsets), [offsets] __host__ __device__(auto i) { return (i - offsets[0]) - 1; });
+#else
   auto offsets_minus_one = thrust::make_transform_iterator(
     thrust::next(offsets), [offsets] __device__(auto i) { return (i - offsets[0]) - 1; });
-
+#endif
   auto fill_gather_maps = [offsets_minus_one,
                            gather_map_p             = gather_map.begin(),
                            explode_col_gather_map_p = explode_col_gather_map.begin(),

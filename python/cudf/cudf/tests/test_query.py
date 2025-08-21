@@ -19,6 +19,13 @@ _params_query_parser.append(("a > @b", ("a", "__CUDF_ENVREF__b")))
 _params_query_parser.append(("(a + b) <= @c", ("a", "b", "__CUDF_ENVREF__c")))
 _params_query_parser.append(("a > b if a > 0 else b > a", ("a", "b")))
 
+import os
+_mgpu_downsize = os.getenv("MGPU_DOWNSIZE")
+if _mgpu_downsize is not None:
+    _mgpu_downsize = True
+else:
+    _mgpu_downsize = False
+
 
 @pytest.mark.parametrize("text,expect_args", _params_query_parser)
 def test_query_parser(text, expect_args):
@@ -29,7 +36,11 @@ def test_query_parser(text, expect_args):
     assert tuple(argspec.args) == tuple(expect_args)
 
 
-params_query_data = list(product([1, 2, 7, 8, 9, 16, 100, 129], range(2)))
+if _mgpu_downsize:
+    params_query_data = list(product([1, 2, 7, 8], range(2)))
+else:
+    params_query_data = list(product([1, 2, 7, 8, 9, 16, 100, 129], range(2)))
+
 params_query_fn = [
     (lambda a, b: a < b, "a < b"),
     (lambda a, b: a * 2 >= b, "a * 2 >= b"),
@@ -41,6 +52,7 @@ nulls = [True, False]
 @pytest.mark.parametrize(
     "data,fn,nulls", product(params_query_data, params_query_fn, nulls)
 )
+@pytest.mark.maca_slow
 def test_query(data, fn, nulls):
     # prepare
     nelem, seed = data
@@ -50,7 +62,7 @@ def test_query(data, fn, nulls):
     pdf["a"] = np.arange(nelem)
     pdf["b"] = np.random.random(nelem) * nelem
     if nulls:
-        pdf["a"][::2] = None
+        pdf.loc[::2, "a"] = None
     gdf = cudf.from_pandas(pdf)
     assert_eq(pdf.query(query_expr), gdf.query(query_expr))
 
@@ -67,6 +79,7 @@ params_query_env_fn = [
 @pytest.mark.parametrize(
     "data,fn", product(params_query_data, params_query_env_fn)
 )
+@pytest.mark.maca_slow
 def test_query_ref_env(data, fn):
     # prepare
     nelem, seed = data
@@ -87,6 +100,7 @@ def test_query_ref_env(data, fn):
     np.testing.assert_array_almost_equal(df2["b"].to_numpy(), bb[expect_mask])
 
 
+@pytest.mark.maca_slow
 def test_query_env_changing():
     df = DataFrame()
     df["a"] = aa = np.arange(100)
@@ -101,6 +115,7 @@ def test_query_env_changing():
     np.testing.assert_array_equal(aa[aa < c], got["a"].to_numpy())
 
 
+@pytest.mark.maca_slow
 def test_query_local_dict():
     df = DataFrame()
     df["a"] = aa = np.arange(100)

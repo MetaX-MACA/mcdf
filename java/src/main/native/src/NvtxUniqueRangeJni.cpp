@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -21,7 +25,7 @@
 
 extern "C" {
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_NvtxUniqueRange_start(JNIEnv *env, jclass clazz,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_NvtxUniqueRange_start(JNIEnv *env, jclass clazz,
                                                                   jstring name, jint color_bits) {
   try {
     cudf::jni::native_jstring range_name(env, name);
@@ -34,7 +38,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_NvtxUniqueRange_start(JNIEnv *env, j
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_NvtxUniqueRange_end(JNIEnv *env, jclass clazz,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_NvtxUniqueRange_end(JNIEnv *env, jclass clazz,
                                                                jlong nvtxRangeId) {
   try {
     nvtxDomainRangeEnd(nvtx3::domain::get<cudf::jni::java_domain>(),

@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -238,12 +242,18 @@ class list_device_view {
   }
 
  private:
+#ifdef MGPU_BUILD
+// issue-13152 crash fix. use copy not reference.
+  lists_column_device_view const lists_column;
+#else
   lists_column_device_view const& lists_column;
+#endif
   size_type _row_index{};  // Row index in the Lists column vector.
   size_type _size{};       // Number of elements in *this* list row.
 
   size_type begin_offset;  // Offset in list_column_device_view where this list begins.
 
+  public:
   /**
    * @brief pair accessor for elements in a `list_device_view`
    *
@@ -350,7 +360,12 @@ struct list_size_functor {
    * @param idx row index
    * @return size of the list
    */
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ inline size_type operator()(size_type idx)
+#else
   __device__ inline size_type operator()(size_type idx)
+#endif
   {
     if (d_column.is_null(idx)) return size_type{0};
     return d_column.offset_at(idx + 1) - d_column.offset_at(idx);

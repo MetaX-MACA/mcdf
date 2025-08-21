@@ -133,7 +133,7 @@ inline std::unique_ptr<column> generate_typed_percentile_distribution(
   }
 
   if (sorted) { std::sort(values.begin(), values.end()); }
-
+  
   cudf::test::fixed_width_column_wrapper<double> src(values.begin(), values.end());
   return cudf::cast(src, t);
 }
@@ -148,7 +148,12 @@ inline std::unique_ptr<column> generate_standardized_percentile_distribution(
 {
   std::vector<double> buckets{10.0f, 20.0f, 30.0f, 40.0f, 50.0f, 60.0f, 70.0f, 80.0, 90.0f, 100.0f};
   std::vector<int> b_sizes{
+#ifdef MGPU_TDRIVER_CASE_SPEEDUP
+//  50000 is too big on cmodule. cost too much time.
+    50, 50, 50, 50, 50, 100, 100, 100, 100, 100};
+#else
     50000, 50000, 50000, 50000, 50000, 100000, 100000, 100000, 100000, 100000};
+#endif
   return generate_typed_percentile_distribution(buckets, b_sizes, t, sorted);
 }
 
@@ -288,6 +293,25 @@ void tdigest_simple_large_input_double_aggregation(Func op)
   // compare against a sample of known/expected values (which themselves were verified against the
   // Arrow implementation)
 
+#ifdef MGPU_TDRIVER_CASE_SPEEDUP
+  // delta 10
+  {
+    int const delta = 10;
+    auto result = cudf::type_dispatcher(values->view().type(), tdigest_gen{}, op, *values, delta);
+    std::vector<expected_value> expected{{0, 7.5398708607459124, 71},
+                                         {1, 33.044357351249786, 187},
+                                         {2, 62.407622247346033, 231},
+                                         {3, 83.585143236805052, 188},
+                                         {4, 95.906846713270141, 72},
+                                         {5, 99.979698951346663, 1}};
+    cudf::tdigest::tdigest_column_view tdv(*result);
+
+    tdigest_sample_compare(tdv, expected);
+
+    // verify min/max
+    tdigest_minmax_compare<double>(tdv, *values);
+  }
+#else
   // delta 1000
   {
     int const delta = 1000;
@@ -344,6 +368,7 @@ void tdigest_simple_large_input_double_aggregation(Func op)
     // verify min/max
     tdigest_minmax_compare<double>(tdv, *values);
   }
+#endif
 }
 
 // shared test for groupby/reduction.
@@ -362,6 +387,25 @@ void tdigest_simple_large_input_int_aggregation(Func op)
   // compare against a sample of known/expected values (which themselves were verified against the
   // Arrow implementation)
 
+#ifdef MGPU_TDRIVER_CASE_SPEEDUP
+  // delta 10
+  {
+    int const delta = 10;
+    auto result = cudf::type_dispatcher(values->view().type(), tdigest_gen{}, op, *values, delta);
+    std::vector<expected_value> expected{{0, 7.042253521126761, 71},
+                                         {1, 32.529411764705884, 187},
+                                         {2, 61.900432900432904, 231},
+                                         {3, 83.079787234042556, 188},
+                                         {4, 95.416666666666671, 72},
+                                         {5, 99, 1}};
+    cudf::tdigest::tdigest_column_view tdv(*result);
+
+    tdigest_sample_compare(tdv, expected);
+
+    // verify min/max
+    tdigest_minmax_compare<int>(tdv, *values);
+  }
+#else
   // delta 1000
   {
     int const delta = 1000;
@@ -421,6 +465,7 @@ void tdigest_simple_large_input_int_aggregation(Func op)
     // verify min/max
     tdigest_minmax_compare<int>(tdv, *values);
   }
+#endif
 }
 
 // shared test for groupby/reduction.
@@ -440,6 +485,25 @@ void tdigest_simple_large_input_decimal_aggregation(Func op)
   // compare against a sample of known/expected values (which themselves were verified against the
   // Arrow implementation)
 
+#ifdef MGPU_TDRIVER_CASE_SPEEDUP
+  // delta 10
+  {
+    int const delta = 10;
+    auto result = cudf::type_dispatcher(values->view().type(), tdigest_gen{}, op, *values, delta);
+    std::vector<expected_value> expected{{0, 7.5398183098591547, 71},
+                                         {1, 33.044308021390378, 187},
+                                         {2, 62.407570562770559, 231},
+                                         {3, 83.585094148936165, 188},
+                                         {4, 95.9067986111111, 72},
+                                         {5, 99.979600000000005, 1}};
+    cudf::tdigest::tdigest_column_view tdv(*result);
+
+    tdigest_sample_compare(tdv, expected);
+
+    // verify min/max
+    tdigest_minmax_compare<double>(tdv, *cast_values);
+  }
+#else
   // delta 1000
   {
     int const delta = 1000;
@@ -496,6 +560,7 @@ void tdigest_simple_large_input_decimal_aggregation(Func op)
     // verify min/max
     tdigest_minmax_compare<double>(tdv, *cast_values);
   }
+#endif
 }
 
 // Note: there is no need to test different types here as the internals of a tdigest are always
@@ -504,11 +569,20 @@ template <typename Func, typename MergeFunc>
 void tdigest_merge_simple(Func op, MergeFunc merge_op)
 {
   auto values = generate_standardized_percentile_distribution(data_type{type_id::FLOAT64});
+#ifdef MGPU_TDRIVER_CASE_SPEEDUP
+//  50000 is too big on cmodule. cost too much time.
+  CUDF_EXPECTS(values->size() == 750, "Unexpected distribution size");
+
+  auto split_values = cudf::split(*values, {250, 500});
+
+  int const delta = 10;
+#else
   CUDF_EXPECTS(values->size() == 750000, "Unexpected distribution size");
 
   auto split_values = cudf::split(*values, {250000, 500000});
 
   int const delta = 1000;
+#endif
 
   // generate separate digests
   std::vector<std::unique_ptr<column>> parts;
@@ -525,13 +599,27 @@ void tdigest_merge_simple(Func op, MergeFunc merge_op)
 
   // merge delta = 1000
   {
+#ifdef MGPU_TDRIVER_CASE_SPEEDUP
+    int const merge_delta = 10;
+#else
     int const merge_delta = 1000;
+#endif
 
     // merge them
     auto merge_input = cudf::concatenate(part_views);
     auto result      = merge_op(*merge_input, merge_delta);
     cudf::tdigest::tdigest_column_view tdv(*result);
 
+#ifdef MGPU_TDRIVER_CASE_SPEEDUP
+    // verify centroids
+    std::vector<expected_value> expected{{0, 2.7393196410419409, 23}, 
+                                         {1, 18.614551152395574, 138},
+                                         {2, 47.639649014310763, 173},
+                                         {3, 68.078662619533958, 189},
+                                         {4, 84.320219801894723, 138},
+                                         {5, 93.897759207668926, 63},
+                                         {6, 98.383765295111687, 26},};
+#else
     // verify centroids
     std::vector<expected_value> expected{{0, 0.00013945158577498588, 2},
                                          {10, 0.04804393446447510763, 50},
@@ -546,6 +634,7 @@ void tdigest_merge_simple(Func op, MergeFunc merge_op)
                                          {625, 98.20470345147104751504, 405},
                                          {700, 99.96818381983835877236, 56},
                                          {711, 99.99970905482754801596, 1}};
+#endif
     tdigest_sample_compare(tdv, expected);
 
     // verify min/max

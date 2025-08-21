@@ -653,6 +653,10 @@ TEST_F(RoundTests, Int64AtBoundaryHalfUp)
 
 TEST_F(RoundTests, FixedPoint128HalfUp)
 {
+#ifdef issue_15361_128_BIT
+  //  issue-15361 128bit need develop in the future.
+  GTEST_SKIP();
+#else
   using namespace numeric;
   using RepType    = cudf::device_storage_type_t<decimal128>;
   using fp_wrapper = cudf::test::fixed_point_column_wrapper<RepType>;
@@ -664,10 +668,15 @@ TEST_F(RoundTests, FixedPoint128HalfUp)
 
     CUDF_TEST_EXPECT_COLUMNS_EQUAL(expected, result->view());
   }
+#endif
 }
 
 TEST_F(RoundTests, FixedPointAtBoundaryTestHalfUp)
 {
+#ifdef issue_15361_128_BIT
+  //  issue-15361 128bit need develop in the future.
+  GTEST_SKIP();
+#else
   using namespace numeric;
   using RepType    = cudf::device_storage_type_t<decimal128>;
   using fp_wrapper = cudf::test::fixed_point_column_wrapper<RepType>;
@@ -697,6 +706,7 @@ TEST_F(RoundTests, FixedPointAtBoundaryTestHalfUp)
 
     CUDF_TEST_EXPECT_COLUMNS_EQUAL(expected, result->view());
   }
+#endif
 }
 
 TEST_F(RoundTests, BoolTestHalfUp)

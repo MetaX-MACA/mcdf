@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2019-2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2019-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,7 +20,6 @@
 
 #include <cudf/column/column_device_view.cuh>
 #include <cudf/column/column_factories.hpp>
-#include <cudf/detail/get_value.cuh>
 #include <cudf/detail/iterator.cuh>
 #include <cudf/detail/null_mask.hpp>
 #include <cudf/detail/nvtx/ranges.hpp>
@@ -65,6 +68,8 @@ struct timestamp_components {
   int8_t hour;
   int8_t minute;
   int8_t second;
+  int8_t week;     ///< week of the year
+  int8_t weekday;  ///< day of the week
   int32_t subsecond;
   int32_t tz_minutes;
 };
@@ -112,7 +117,8 @@ struct format_compiler {
   // https://en.cppreference.com/w/cpp/chrono/system_clock/formatter
   specifier_map specifiers = {
     {'Y', 4}, {'y', 2}, {'m', 2}, {'d', 2}, {'H', 2}, {'I', 2}, {'M', 2},
-    {'S', 2}, {'f', 6}, {'z', 5}, {'Z', 3}, {'p', 2}, {'j', 3}};
+    {'S', 2}, {'f', 6}, {'z', 5}, {'Z', 3}, {'p', 2}, {'j', 3},
+    {'W', 2}, {'w', 1}, {'U', 2}, {'u', 1}};
   // clang-format on
 
   format_compiler(std::string_view fmt,
@@ -208,6 +214,15 @@ struct parse_datetime {
     return powers_of_ten[exponent];
   }
 
+  __device__ bool format_contains(char specifier) const
+  {
+    return thrust::find_if(thrust::seq,
+                           d_format_items.begin(),
+                           d_format_items.end(),
+                           [specifier](auto const item) { return item.value == specifier; }) !=
+           d_format_items.end();
+  }
+
   // Walk the format_items to parse the string into date/time components
   [[nodiscard]] __device__ timestamp_components parse_into_parts(string_view const& d_string) const
   {
@@ -298,6 +313,21 @@ struct parse_datetime {
           timeparts.hour = hour;
           break;
         }
+        case 'U': [[fallthrough]];  // week of year: Sunday based
+        case 'W': {                 // week of year: Monday based
+          auto const [week, left] = parse_int(ptr, item.length);
+          timeparts.week          = static_cast<int8_t>(week + 1);
+          bytes_read -= left;
+          break;
+        }
+        case 'u': [[fallthrough]];  // day of week: Mon(1)-Sat(6),Sun(7)
+        case 'w': {                 // day of week; Sun(0),Mon(1)-Sat(6)
+          auto const [weekday, left] = parse_int(ptr, item.length);
+          timeparts.weekday          =  // 0 is mapped to 7 for chrono library
+            static_cast<int8_t>((item.value == 'w' && weekday == 0) ? 7 : weekday);
+          bytes_read -= left;
+          break;
+        }
         case 'z': {
           // 'z' format is +hh:mm -- single sign char and 2 chars each for hour and minute
           if (item.length == 5) {
@@ -321,12 +351,29 @@ struct parse_datetime {
 
   [[nodiscard]] __device__ int64_t timestamp_from_parts(timestamp_components const& timeparts) const
   {
-    auto const ymd =  // convenient chrono class handles the leap year calculations for us
-      cuda::std::chrono::year_month_day(
-        cuda::std::chrono::year{timeparts.year},
-        cuda::std::chrono::month{static_cast<uint32_t>(timeparts.month)},
-        cuda::std::chrono::day{static_cast<uint32_t>(timeparts.day)});
-    auto const days = cuda::std::chrono::sys_days(ymd).time_since_epoch().count();
+    // Reference: https://howardhinnant.github.io/date/date.html#Reference
+    auto const days = [timeparts, this] {
+      // week and weekday prioritize over month/day
+      if ((timeparts.week > 0) && (timeparts.weekday > 0)) {
+        auto const y = cuda::std::chrono::year{timeparts.year};
+        // clang-format off
+        auto const start = format_contains('U')
+          ? cuda::std::chrono::sys_days{cuda::std::chrono::Sunday[1]/cuda::std::chrono::January/y}
+          : cuda::std::chrono::sys_days{cuda::std::chrono::Monday[1]/cuda::std::chrono::January/y};
+        // clang-format on
+        auto const days =  // compute days from year, weeks and weekday
+          start + cuda::std::chrono::weeks(timeparts.week - 1) - cuda::std::chrono::weeks{1} +
+          (cuda::std::chrono::weekday(timeparts.weekday) -
+           cuda::std::chrono::weekday{1});  // cuda::std::chrono::Monday causes compile error here
+        return days.time_since_epoch().count();
+      }
+      auto const ymd =  // chrono class handles the leap year calculations for us
+        cuda::std::chrono::year_month_day(
+          cuda::std::chrono::year{timeparts.year},
+          cuda::std::chrono::month{static_cast<uint32_t>(timeparts.month)},
+          cuda::std::chrono::day{static_cast<uint32_t>(timeparts.day)});
+      return cuda::std::chrono::sys_days(ymd).time_since_epoch().count();
+    }();
 
     if constexpr (std::is_same_v<T, cudf::timestamp_D>) { return days; }
 
@@ -354,7 +401,8 @@ struct parse_datetime {
 
     auto const timeparts = parse_into_parts(d_str);
 
-    return T{T::duration(timestamp_from_parts(timeparts))};
+    // error: unexpected type name 'duration': expected expression
+    return T{typename T::duration(timestamp_from_parts(timeparts))};
   }
 };
 
@@ -475,7 +523,8 @@ struct check_datetime_format {
    * The checking here is a little more strict than the actual
    * parser used for conversion.
    */
-  __device__ thrust::optional<timestamp_components> check_string(string_view const& d_string)
+  //  issue-12598 mccub optional value() not support device code. it need a experimental feature. mgpu will not support it.
+  __device__ timestamp_components check_string(string_view const& d_string,bool& has_value)
   {
     timestamp_components dateparts = {1970, 1, 1, 0};  // init to epoch time
 
@@ -485,7 +534,14 @@ struct check_datetime_format {
       // eliminate static character values first
       if (item.item_type == format_char_type::literal) {
         // check static character matches
+#ifdef MGPU_BUILD
+        if (*ptr != item.value) {
+          has_value = false;
+          return dateparts;
+        }
+#else
         if (*ptr != item.value) return thrust::nullopt;
+#endif
         ptr += item.length;
         length -= item.length;
         continue;
@@ -572,6 +628,21 @@ struct check_datetime_format {
           }
           break;
         }
+        case 'U': [[fallthrough]];
+        case 'W': {
+          auto const cv = check_value(ptr, item.length, 0, 53);
+          result        = cv.first;
+          bytes_read -= cv.second;
+          break;
+        }
+        case 'u': [[fallthrough]];  // valid values: 1-7
+        case 'w': {                 // valid values: 0-6
+          auto const first = item.value == 'w' ? 0 : 1;
+          auto const cv    = check_value(ptr, item.length, first, first + 6);
+          result           = cv.first;
+          bytes_read -= cv.second;
+          break;
+        }
         case 'z': {  // timezone offset
           if (item.length == 5) {
             auto const cvh = check_value(ptr + 1, 2, 0, 23);
@@ -586,7 +657,10 @@ struct check_datetime_format {
         case 'Z': result = true;  // skip
         default: break;
       }
-      if (!result) return thrust::nullopt;
+      if (!result) {
+        has_value = false;
+        return dateparts;
+      }
       ptr += bytes_read;
       length -= bytes_read;
     }
@@ -600,12 +674,13 @@ struct check_datetime_format {
     string_view d_str = d_strings.element<string_view>(idx);
     if (d_str.empty()) return false;
 
-    auto const dateparts = check_string(d_str);
-    if (!dateparts.has_value()) return false;
+    bool has_value = true;
+    auto const dateparts = check_string(d_str,has_value);
+    if (!has_value) return false;
 
-    auto const year  = dateparts.value().year;
-    auto const month = static_cast<uint32_t>(dateparts.value().month);
-    auto const day   = static_cast<uint32_t>(dateparts.value().day);
+    auto const year  = dateparts.year;
+    auto const month = static_cast<uint32_t>(dateparts.month);
+    auto const day   = static_cast<uint32_t>(dateparts.day);
     return cuda::std::chrono::year_month_day(cuda::std::chrono::year{year},
                                              cuda::std::chrono::month{month},
                                              cuda::std::chrono::day{day})
@@ -685,12 +760,18 @@ struct time_components {
 };
 
 /**
- * @brief Base class for the `from_timestamps_size_fn` and the `date_time_formatter`
+ * @brief Functor for from_timestamps to convert a timestamp to a string
  *
- * These contain some common utility functions used by both subclasses.
+ * This is designed to be used with make_strings_children
  */
 template <typename T>
-struct from_timestamp_base {
+struct datetime_formatter_fn {
+  column_device_view const d_timestamps;
+  column_device_view const d_format_names;
+  device_span<format_item const> const d_format_items;
+  size_type* d_offsets{};
+  char* d_chars{};
+
   /**
    * @brief Specialized modulo expression that handles negative values.
    *
@@ -700,7 +781,7 @@ struct from_timestamp_base {
    *     modulo(-1,60) -> 59
    * @endcode
    */
-  [[nodiscard]] __device__ int32_t modulo_time(int64_t time, int64_t base) const
+  __device__ int32_t modulo_time(int64_t time, int64_t base) const
   {
     return static_cast<int32_t>(((time % base) + base) % base);
   };
@@ -718,12 +799,12 @@ struct from_timestamp_base {
    *     scale( 61,60) ->  1
    * @endcode
    */
-  [[nodiscard]] __device__ int64_t scale_time(int64_t time, int64_t base) const
+  __device__ int64_t scale_time(int64_t time, int64_t base) const
   {
     return (time - ((time < 0) * (base - 1L))) / base;
   };
 
-  [[nodiscard]] __device__ time_components get_time_components(int64_t tstamp) const
+  __device__ time_components get_time_components(int64_t tstamp) const
   {
     time_components result = {0};
     if constexpr (std::is_same_v<T, cudf::timestamp_D>) { return result; }
@@ -747,34 +828,21 @@ struct from_timestamp_base {
 
     return result;
   }
-};
-
-template <typename T>
-struct from_timestamps_size_fn : public from_timestamp_base<T> {
-  column_device_view const d_timestamps;
-  column_device_view const d_format_names;
-  device_span<format_item const> const d_format_items;
-
-  from_timestamps_size_fn(column_device_view const& d_timestamps,
-                          column_device_view const& d_format_names,
-                          device_span<format_item const> const& d_format_items)
-    : d_timestamps(d_timestamps), d_format_names(d_format_names), d_format_items(d_format_items)
+// this code may have bug of thrust::optional. check carefully. 
+// -2590 update to v23.02.00 
+  __device__ size_type compute_output_size(T const tstamp) const
   {
-  }
-
-  __device__ size_type operator()(size_type idx) const
-  {
-    if (d_timestamps.is_null(idx)) { return 0; }
-
+    // if (d_timestamps.is_null(idx)) { return 0; }
     // We only dissect the timestamp into components if needed
     // by a specifier. And then we only do it once and reuse it.
     // This can improve performance when not using uncommon specifiers.
-    thrust::optional<cuda::std::chrono::sys_days> days;
+    cuda::std::chrono::sys_days days;
+    bool days_has_value = false;
 
-    auto days_from_timestamp = [&]() {
-      auto const tstamp = d_timestamps.element<T>(idx).time_since_epoch().count();
+    auto days_from_timestamp = [tstamp]() {
+      auto const count = tstamp.time_since_epoch().count();
       return cuda::std::chrono::sys_days(static_cast<cudf::timestamp_D::duration>(
-        floor<cuda::std::chrono::days>(T::duration(tstamp))));
+        floor<cuda::std::chrono::days>(typename T::duration(count))));
     };
 
     size_type bytes = 0;  // output size
@@ -788,9 +856,9 @@ struct from_timestamps_size_fn : public from_timestamp_base<T> {
       switch (item.value) {
         case 'a':    // weekday abbreviated
         case 'A': {  // weekday full name
-          if (!days.has_value()) { days = days_from_timestamp(); }
+          if (!days_has_value) { days = days_from_timestamp(); days_has_value = true; }
           auto const day_of_week =
-            cuda::std::chrono::year_month_weekday(days.value()).weekday().c_encoding();
+            cuda::std::chrono::year_month_weekday(days).weekday().c_encoding();
           auto const day_idx =
             day_of_week + offset_weekdays + (item.value == 'a' ? days_in_week : 0);
           if (day_idx < d_format_names.size())
@@ -799,9 +867,9 @@ struct from_timestamps_size_fn : public from_timestamp_base<T> {
         }
         case 'b':    // month abbreviated
         case 'B': {  // month full name
-          if (!days.has_value()) { days = days_from_timestamp(); }
+          if (!days_has_value) { days = days_from_timestamp();days_has_value = true; }
           auto const month =
-            static_cast<uint32_t>(cuda::std::chrono::year_month_day(days.value()).month());
+            static_cast<uint32_t>(cuda::std::chrono::year_month_day(days).month());
           auto const month_idx =
             month - 1 + offset_months + (item.value == 'b' ? months_in_year : 0);
           if (month_idx < d_format_names.size())
@@ -810,7 +878,7 @@ struct from_timestamps_size_fn : public from_timestamp_base<T> {
         }
         case 'p':  // AM/PM
         {
-          auto times = get_time_components(d_timestamps.element<T>(idx).time_since_epoch().count());
+          auto const times = get_time_components(tstamp.time_since_epoch().count());
           bytes += d_format_names.size() > 1
                      ? d_format_names.element<cudf::string_view>(static_cast<int>(times.hour >= 12))
                          .size_bytes()
@@ -825,32 +893,93 @@ struct from_timestamps_size_fn : public from_timestamp_base<T> {
     }
     return bytes;
   }
-};
 
-// converts a timestamp into date-time formatted string
-template <typename T>
-struct datetime_formatter : public from_timestamp_base<T> {
-  column_device_view const d_timestamps;
-  column_device_view const d_format_names;
-  device_span<format_item const> const d_format_items;
-  int32_t const* d_offsets{};
-  char* d_chars{};
+// template <typename T>
+// struct from_timestamps_size_fn : public from_timestamp_base<T> {
+//   column_device_view const d_timestamps;
+//   column_device_view const d_format_names;
+//   device_span<format_item const> const d_format_items;
 
-  datetime_formatter(column_device_view const& d_timestamps,
-                     column_device_view const& d_format_names,
-                     device_span<format_item const> const& d_format_items,
-                     int32_t const* d_offsets,
-                     char* d_chars)
-    : d_timestamps(d_timestamps),
-      d_format_names(d_format_names),
-      d_format_items(d_format_items),
-      d_offsets(d_offsets),
-      d_chars(d_chars)
-  {
-  }
+//   from_timestamps_size_fn(column_device_view const& d_timestamps,
+//                           column_device_view const& d_format_names,
+//                           device_span<format_item const> const& d_format_items)
+//     : d_timestamps(d_timestamps), d_format_names(d_format_names), d_format_items(d_format_items)
+//   {
+//   }
+
+// #ifdef issue_12127
+//   __host__ __device__ size_type operator()(size_type idx) const
+// #else
+//   __device__ size_type operator()(size_type idx) const
+// #endif
+//   {
+//     if (d_timestamps.is_null(idx)) { return 0; }
+
+//     // We only dissect the timestamp into components if needed
+//     // by a specifier. And then we only do it once and reuse it.
+//     // This can improve performance when not using uncommon specifiers.
+//     cuda::std::chrono::sys_days days;
+//     bool days_has_value = false;
+
+//     auto days_from_timestamp = [&]() {
+//       auto const tstamp = d_timestamps.element<T>(idx).time_since_epoch().count();
+//       return cuda::std::chrono::sys_days(static_cast<cudf::timestamp_D::duration>(
+//         floor<cuda::std::chrono::days>(typename T::duration(tstamp))));
+//     };
+
+//     size_type bytes = 0;  // output size
+//     for (auto item : d_format_items) {
+//       if (item.item_type == format_char_type::literal) {
+//         bytes += item.length;
+//         continue;
+//       }
+
+//       // only specifiers resulting in strings require special logic
+//       switch (item.value) {
+//         case 'a':    // weekday abbreviated
+//         case 'A': {  // weekday full name
+//           if (!days_has_value) { days = days_from_timestamp(); days_has_value = true; }
+//           auto const day_of_week =
+//             cuda::std::chrono::year_month_weekday(days).weekday().c_encoding();
+//           auto const day_idx =
+//             day_of_week + offset_weekdays + (item.value == 'a' ? days_in_week : 0);
+//           if (day_idx < d_format_names.size())
+//             bytes += d_format_names.element<cudf::string_view>(day_idx).size_bytes();
+//           break;
+//         }
+//         case 'b':    // month abbreviated
+//         case 'B': {  // month full name
+//           if (!days_has_value) { days = days_from_timestamp();days_has_value = true; }
+//           auto const month =
+//             static_cast<uint32_t>(cuda::std::chrono::year_month_day(days).month());
+//           auto const month_idx =
+//             month - 1 + offset_months + (item.value == 'b' ? months_in_year : 0);
+//           if (month_idx < d_format_names.size())
+//             bytes += d_format_names.element<cudf::string_view>(month_idx).size_bytes();
+//           break;
+//         }
+//         case 'p':  // AM/PM
+//         {
+//           // explicit qualification required to use member 'get_time_components' from dependent base class
+//           //template devried class use base fun need to special which fun with this.
+//           auto times = this->get_time_components(d_timestamps.element<T>(idx).time_since_epoch().count());
+//           bytes += d_format_names.size() > 1
+//                      ? d_format_names.element<cudf::string_view>(static_cast<int>(times.hour >= 12))
+//                          .size_bytes()
+//                      : 2;
+//           break;
+//         }
+//         default: {
+//           bytes += item.length;
+//           break;
+//         }
+//       }
+//     }
+//     return bytes;
+//   }
 
   // utility to create 0-padded integers (up to 9 chars)
-  __device__ char* int2str(char* str, int bytes, int val)
+  __device__ char* int2str(char* str, int bytes, int val) const
   {
     char tmpl[9] = {'0', '0', '0', '0', '0', '0', '0', '0', '0'};
     char* ptr    = tmpl;
@@ -866,7 +995,7 @@ struct datetime_formatter : public from_timestamp_base<T> {
   }
 
   // from https://howardhinnant.github.io/date/date.html
-  [[nodiscard]] __device__ thrust::pair<int32_t, int32_t> get_iso_week_year(
+  __device__ thrust::pair<int32_t, int32_t> get_iso_week_year(
     cuda::std::chrono::year_month_day const& ymd) const
   {
     auto const days = cuda::std::chrono::sys_days(ymd);
@@ -896,8 +1025,8 @@ struct datetime_formatter : public from_timestamp_base<T> {
       static_cast<int32_t>(year));
   }
 
-  [[nodiscard]] __device__ int8_t get_week_of_year(cuda::std::chrono::sys_days const days,
-                                                   cuda::std::chrono::sys_days const start) const
+  __device__ int8_t get_week_of_year(cuda::std::chrono::sys_days const days,
+                                     cuda::std::chrono::sys_days const start) const
   {
     return days < start
              ? 0
@@ -906,7 +1035,7 @@ struct datetime_formatter : public from_timestamp_base<T> {
                  .count();
   }
 
-  __device__ int32_t get_day_of_year(cuda::std::chrono::year_month_day const& ymd)
+  __device__ int32_t get_day_of_year(cuda::std::chrono::year_month_day const& ymd) const
   {
     auto const month               = static_cast<uint32_t>(ymd.month());
     auto const day                 = static_cast<uint32_t>(ymd.day());
@@ -915,19 +1044,16 @@ struct datetime_formatter : public from_timestamp_base<T> {
                                 (month > 2 and ymd.year().is_leap()));
   }
 
-  __device__ void operator()(size_type idx)
+  __device__ void timestamp_to_string(T const tstamp, char* ptr) const
   {
-    if (d_timestamps.is_null(idx)) return;
-    auto tstamp = d_timestamps.element<T>(idx).time_since_epoch().count();
+    auto const days = cuda::std::chrono::sys_days(
+      static_cast<cudf::timestamp_D::duration>(cuda::std::chrono::floor<cuda::std::chrono::days>(
+        typename T::duration(tstamp.time_since_epoch().count()))));
+    auto const ymd = cuda::std::chrono::year_month_day(days);
 
-    auto const days = cuda::std::chrono::sys_days(static_cast<cudf::timestamp_D::duration>(
-      cuda::std::chrono::floor<cuda::std::chrono::days>(T::duration(tstamp))));
-    auto const ymd  = cuda::std::chrono::year_month_day(days);
-
-    auto timeparts = get_time_components(tstamp);
+    auto timeparts = get_time_components(tstamp.time_since_epoch().count());
 
     // convert to characters using the format items
-    auto ptr = d_chars + d_offsets[idx];
     for (auto item : d_format_items) {
       if (item.item_type == format_char_type::literal) {
         *ptr++ = item.value;
@@ -1057,6 +1183,163 @@ struct datetime_formatter : public from_timestamp_base<T> {
       if (copy_value >= 0) ptr = int2str(ptr, item.length, copy_value);
     }
   }
+
+  // __device__ void operator()(size_type idx)
+  // {
+  //   if (d_timestamps.is_null(idx)) return;
+  //   auto tstamp = d_timestamps.element<T>(idx).time_since_epoch().count();
+
+  //   auto const days = cuda::std::chrono::sys_days(static_cast<cudf::timestamp_D::duration>(
+  //     cuda::std::chrono::floor<cuda::std::chrono::days>(typename T::duration(tstamp))));
+  //   auto const ymd  = cuda::std::chrono::year_month_day(days);
+
+  //   auto timeparts = this->get_time_components(tstamp);
+
+  //   // convert to characters using the format items
+  //   auto ptr = d_chars + d_offsets[idx];
+  //   for (auto item : d_format_items) {
+  //     if (item.item_type == format_char_type::literal) {
+  //       *ptr++ = item.value;
+  //       continue;
+  //     }
+
+  //     // Value to use for int2str call at the end of the switch-statement.
+  //     // This simplifies the case statements and prevents a lot of extra inlining.
+  //     int32_t copy_value = -1;  // default set for non-int2str usage cases
+
+  //     // special logic for each specifier
+  //     switch (item.value) {
+  //       case 'Y':  // 4-digit year
+  //         copy_value = static_cast<int32_t>(ymd.year());
+  //         break;
+  //       case 'y':  // 2-digit year
+  //       {
+  //         auto year = static_cast<int32_t>(ymd.year());
+  //         // remove hundredths digits and above
+  //         copy_value = year - ((year / 100) * 100);
+  //         break;
+  //       }
+  //       case 'm':  // month
+  //         copy_value = static_cast<int32_t>(static_cast<uint32_t>(ymd.month()));
+  //         break;
+  //       case 'd':  // day of month
+  //         copy_value = static_cast<int32_t>(static_cast<uint32_t>(ymd.day()));
+  //         break;
+  //       case 'j':  // day of year
+  //         copy_value = get_day_of_year(ymd);
+  //         break;
+  //       case 'H':  // 24-hour
+  //         copy_value = timeparts.hour;
+  //         break;
+  //       case 'I':  // 12-hour
+  //       {
+  //         // 0 = 12am; 12 = 12pm; 6 = 06am; 18 = 06pm
+  //         copy_value = [h = timeparts.hour] {
+  //           if (h == 0) return 12;
+  //           return h > 12 ? h - 12 : h;
+  //         }();
+  //         break;
+  //       }
+  //       case 'M':  // minute
+  //         copy_value = timeparts.minute;
+  //         break;
+  //       case 'S':  // second
+  //         copy_value = timeparts.second;
+  //         break;
+  //       case 'f':  // sub-second
+  //       {
+  //         char subsecond_digits[] = "000000000";  // 9 max digits
+  //         const int digits        = [] {
+  //           if constexpr (std::is_same_v<T, cudf::timestamp_ms>) return 3;
+  //           if constexpr (std::is_same_v<T, cudf::timestamp_us>) return 6;
+  //           if constexpr (std::is_same_v<T, cudf::timestamp_ns>) return 9;
+  //           return 0;
+  //         }();
+  //         int2str(subsecond_digits, digits, timeparts.subsecond);
+  //         ptr = copy_and_increment(ptr, subsecond_digits, item.length);
+  //         break;
+  //       }
+  //       case 'p':  // am or pm
+  //       {
+  //         // 0 = 12am, 12 = 12pm
+  //         auto const am_pm = [&] {
+  //           if (d_format_names.size() > 1)
+  //             return d_format_names.element<cudf::string_view>(
+  //               static_cast<int>(timeparts.hour >= 12));
+  //           return string_view(timeparts.hour >= 12 ? "PM" : "AM", 2);
+  //         }();
+  //         ptr = copy_string(ptr, am_pm);
+  //         break;
+  //       }
+  //       case 'z':  // timezone -- always UTC
+  //         ptr = copy_and_increment(ptr, "+0000", 5);
+  //         break;
+  //       case 'Z':  // timezone string -- always UTC
+  //         ptr = copy_and_increment(ptr, "UTC", 3);
+  //         break;
+  //       case 'u':    // day of week ISO
+  //       case 'w': {  // day of week non-ISO
+  //         auto const day_of_week = static_cast<int32_t>(
+  //           cuda::std::chrono::year_month_weekday(days).weekday().c_encoding());
+  //         copy_value = day_of_week == 0 && item.value == 'u' ? 7 : day_of_week;
+  //         break;
+  //       }
+  //       // clang-format off
+  //       case 'U': {  // week of year: first week includes the first Sunday of the year
+  //         copy_value = get_week_of_year(days, cuda::std::chrono::sys_days{
+  //           cuda::std::chrono::Sunday[1]/cuda::std::chrono::January/ymd.year()});
+  //         break;
+  //       }
+  //       case 'W': {  // week of year: first week includes the first Monday of the year
+  //         copy_value = get_week_of_year(days, cuda::std::chrono::sys_days{
+  //           cuda::std::chrono::Monday[1]/cuda::std::chrono::January/ymd.year()});
+  //         break;
+  //       }
+  //       // clang-format on
+  //       case 'V':    // ISO week number
+  //       case 'G': {  // ISO year number
+  //         auto const [week, year] = get_iso_week_year(ymd);
+  //         copy_value              = item.value == 'G' ? year : week;
+  //         break;
+  //       }
+  //       case 'a':    // abbreviated day of the week
+  //       case 'A': {  // day of the week
+  //         auto const day_of_week =
+  //           cuda::std::chrono::year_month_weekday(days).weekday().c_encoding();
+  //         auto const day_idx =
+  //           day_of_week + offset_weekdays + (item.value == 'a' ? days_in_week : 0);
+  //         if (d_format_names.size())
+  //           ptr = copy_string(ptr, d_format_names.element<cudf::string_view>(day_idx));
+  //         break;
+  //       }
+  //       case 'b':    // abbreviated month of the year
+  //       case 'B': {  // month of the year
+  //         auto const month = static_cast<uint32_t>(ymd.month());
+  //         auto const month_idx =
+  //           month - 1 + offset_months + (item.value == 'b' ? months_in_year : 0);
+  //         if (d_format_names.size())
+  //           ptr = copy_string(ptr, d_format_names.element<cudf::string_view>(month_idx));
+  //         break;
+  //       }
+  //       default: break;
+  //     }
+  //     if (copy_value >= 0) ptr = int2str(ptr, item.length, copy_value);
+  //   }
+  // }
+
+  __device__ void operator()(size_type idx) const
+  {
+    if (d_timestamps.is_null(idx)) {
+      if (!d_chars) { d_offsets[idx] = 0; }
+      return;
+    }
+    auto const tstamp = d_timestamps.element<T>(idx);
+    if (d_chars) {
+      timestamp_to_string(tstamp, d_chars + d_offsets[idx]);
+    } else {
+      d_offsets[idx] = compute_output_size(tstamp);
+    }
+  }
 };
 
 //
@@ -1069,26 +1352,11 @@ struct dispatch_from_timestamps_fn {
                               rmm::cuda_stream_view stream,
                               rmm::mr::device_memory_resource* mr) const
   {
-    size_type const strings_count = d_timestamps.size();
-    // build offsets column
-    auto offsets_transformer_itr = cudf::detail::make_counting_transform_iterator(
-      0, from_timestamps_size_fn<T>{d_timestamps, d_format_names, d_format_items});
-    auto offsets_column = make_offsets_child_column(
-      offsets_transformer_itr, offsets_transformer_itr + strings_count, stream, mr);
-    auto d_offsets = offsets_column->mutable_view().template data<offset_type>();
-
-    // build chars column
-    auto const bytes =
-      cudf::detail::get_value<offset_type>(offsets_column->view(), strings_count, stream);
-    auto chars_column = create_chars_child_column(bytes, stream, mr);
-    auto d_chars      = chars_column->mutable_view().template data<char>();
-
-    datetime_formatter<T> pfn{d_timestamps, d_format_names, d_format_items, d_offsets, d_chars};
-    thrust::for_each_n(rmm::exec_policy(stream),
-                       thrust::make_counting_iterator<cudf::size_type>(0),
-                       d_timestamps.size(),
-                       pfn);
-    return std::pair(std::move(offsets_column), std::move(chars_column));
+    return make_strings_children(
+      datetime_formatter_fn<T>{d_timestamps, d_format_names, d_format_items},
+      d_timestamps.size(),
+      stream,
+      mr);
   }
 
   template <typename T, typename... Args>
@@ -1118,8 +1386,7 @@ std::unique_ptr<column> from_timestamps(column_view const& timestamps,
   // This API supports a few more specifiers than to_timestamps.
   // clang-format off
   format_compiler compiler(format, stream,
-    specifier_map{{'w', 1}, {'W', 2}, {'u', 1}, {'U', 2}, {'V', 2}, {'G', 4},
-                  {'a', 3}, {'A', 3}, {'b', 3}, {'B', 3}});
+    specifier_map{{'V', 2}, {'G', 4}, {'a', 3}, {'A', 3}, {'b', 3}, {'B', 3}});
   // clang-format on
   auto const d_format_items = compiler.format_items();
   auto const d_timestamps   = column_device_view::create(timestamps, stream);

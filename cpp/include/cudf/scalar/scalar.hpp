@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -867,8 +871,24 @@ class struct_scalar : public scalar {
  private:
   table _data;
 
-  void init(bool is_valid, rmm::cuda_stream_view stream, rmm::mr::device_memory_resource* mr);
-  void superimpose_nulls(rmm::cuda_stream_view stream, rmm::mr::device_memory_resource* mr);
+  /**
+   * @brief Check if all the input columns constructing this struct scalar have valid size.
+   */
+  void assert_valid_size();
+
+  /**
+   * @brief Initialize the internal table data for struct scalar.
+   *
+   * @param data The existing table data to take over.
+   * @param is_valid Whether the value held by the scalar is valid.
+   * @param stream CUDA stream used for device memory operations.
+   * @param mr Device memory resource to use for device memory allocation.
+   * @return The table after initialization
+   */
+  static table init_data(table&& data,
+                         bool is_valid,
+                         rmm::cuda_stream_view stream,
+                         rmm::mr::device_memory_resource* mr);
 };
 
 /** @} */  // end of group

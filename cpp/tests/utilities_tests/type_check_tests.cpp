@@ -29,6 +29,7 @@ namespace test {
 template <typename T>
 struct ColumnTypeCheckTestTyped : public cudf::test::BaseFixture {
 };
+#define no_use_num 12345
 
 struct ColumnTypeCheckTest : public cudf::test::BaseFixture {
 };
@@ -63,7 +64,14 @@ TEST_F(ColumnTypeCheckTest, SameList)
   LCW lhs2{{1, 2, 3}}, rhs2{{4, 5}};
   EXPECT_TRUE(column_types_equal(lhs2, rhs2));
 
+#ifdef MGPU_BUILD
+    LCW lists_of_empty(0,1, 1, LCW{LCW{4,5},LCW{no_use_num, no_use_num}});
+    LCW rhs3(0,1, 2, LCW{ std::move(lists_of_empty), LCW{LCW{0,1},{no_use_num, no_use_num}} });
+
+  LCW lhs3{{LCW{1}, LCW{2, 3}}};
+#else
   LCW lhs3{{LCW{1}, LCW{2, 3}}}, rhs3{{LCW{4, 5}}};
+#endif
   EXPECT_TRUE(column_types_equal(lhs3, rhs3));
 
   LCW lhs4{{LCW{1}, LCW{}, LCW{2, 3}}}, rhs4{{LCW{4, 5}, LCW{}}};
@@ -183,7 +191,12 @@ TEST_F(ColumnTypeCheckTest, DifferentLists)
 
   // Different nested level
   LCW_i lhs1{LCW_i{1, 1, 2, 3}, LCW_i{}, LCW_i{42, 42}};
+#ifdef MGPU_BUILD
+    LCW_i lists_of_empty(0,1, 1, LCW_i{LCW_i{42, 42},LCW_i{no_use_num, no_use_num}});
+  LCW_i rhs1{LCW_i{LCW_i{8, 8, 8}, LCW_i{9, 9}}, std::move(lists_of_empty)};
+#else
   LCW_i rhs1{LCW_i{LCW_i{8, 8, 8}, LCW_i{9, 9}}, LCW_i{LCW_i{42, 42}}};
+#endif
 
   EXPECT_FALSE(column_types_equal(lhs1, rhs1));
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Copyright (c) 2019-2022, NVIDIA CORPORATION.
+# Copyright (c) 2019-2023, NVIDIA CORPORATION.
 
 # cuDF build script
 
@@ -17,7 +17,7 @@ ARGS=$*
 # script, and that this script resides in the repo dir!
 REPODIR=$(cd $(dirname $0); pwd)
 
-VALIDARGS="clean libcudf cudf cudfjar dask_cudf benchmarks tests libcudf_kafka cudf_kafka custreamz strings_udf -v -g -n -l --allgpuarch --disable_nvtx --opensource_nvcomp  --show_depr_warn --ptds -h --build_metrics --incl_cache_stats"
+VALIDARGS="clean libcudf cudf cudfjar dask_cudf benchmarks tests libcudf_kafka cudf_kafka custreamz strings_udf -v -g -n -m -t -l --allgpuarch --disable_nvtx --opensource_nvcomp  --show_depr_warn --ptds -h --build_metrics --incl_cache_stats"
 HELP="$0 [clean] [libcudf] [cudf] [cudfjar] [dask_cudf] [benchmarks] [tests] [libcudf_kafka] [cudf_kafka] [custreamz] [-v] [-g] [-n] [-h] [--cmake-args=\\\"<args>\\\"]
    clean                         - remove all existing build artifacts and configuration (start
                                    over)
@@ -33,6 +33,8 @@ HELP="$0 [clean] [libcudf] [cudf] [cudfjar] [dask_cudf] [benchmarks] [tests] [li
    -v                            - verbose build mode
    -g                            - build for debug
    -n                            - no install step
+   -m                            - build for MGPU
+   -t                            - build tests with downloaded libcudf.so
    --allgpuarch                  - build for all supported GPU architectures
    --disable_nvtx                - disable inserting NVTX profiling ranges
    --opensource_nvcomp           - disable use of proprietary nvcomp extensions
@@ -61,8 +63,9 @@ VERBOSE_FLAG=""
 BUILD_TYPE=Release
 INSTALL_TARGET=install
 BUILD_BENCHMARKS=OFF
+BUILD_TESTONLY=OFF
 BUILD_ALL_GPU_ARCH=0
-BUILD_NVTX=ON
+BUILD_NVTX=OFF # not support nvtx now.
 BUILD_TESTS=OFF
 BUILD_DISABLE_DEPRECATION_WARNINGS=ON
 BUILD_PER_THREAD_DEFAULT_STREAM=OFF
@@ -74,7 +77,7 @@ USE_PROPRIETARY_NVCOMP=ON
 #  FIXME: if INSTALL_PREFIX is not set, check PREFIX, then check
 #         CONDA_PREFIX, but there is no fallback from there!
 INSTALL_PREFIX=${INSTALL_PREFIX:=${PREFIX:=${CONDA_PREFIX}}}
-PARALLEL_LEVEL=${PARALLEL_LEVEL:=$(nproc)}
+PARALLEL_LEVEL=${PARALLEL_LEVEL:=$(( $(nproc) * 3 / 5 )) }
 
 function hasArg {
     (( ${NUMARGS} != 0 )) && (echo " ${ARGS} " | grep -q " $1 ")
@@ -110,66 +113,49 @@ function buildLibCudfJniInDocker {
     local cudaVersion="11.5.0"
     local imageName="cudf-build:${cudaVersion}-devel-centos7"
     local CMAKE_GENERATOR="${CMAKE_GENERATOR:-Ninja}"
-    local workspaceDir="/rapids"
+    local workspaceDir="$REPODIR"
     local localMavenRepo=${LOCAL_MAVEN_REPO:-"$HOME/.m2/repository"}
-    local workspaceRepoDir="$workspaceDir/cudf"
+    local workspaceRepoDir="$REPODIR"
     local workspaceMavenRepoDir="$workspaceDir/.m2/repository"
     local workspaceCcacheDir="$workspaceDir/.ccache"
     mkdir -p "$CUDF_JAR_JAVA_BUILD_DIR/libcudf-cmake-build"
     mkdir -p "$HOME/.ccache" "$HOME/.m2"
-    nvidia-docker build \
-        -f java/ci/Dockerfile.centos7 \
-        --build-arg CUDA_VERSION=${cudaVersion} \
-        -t $imageName .
-    nvidia-docker run -it -u $(id -u):$(id -g) --rm \
-        -e PARALLEL_LEVEL \
-        -e CCACHE_DISABLE \
-        -e CCACHE_DIR="$workspaceCcacheDir" \
-        -v "/etc/group:/etc/group:ro" \
-        -v "/etc/passwd:/etc/passwd:ro" \
-        -v "/etc/shadow:/etc/shadow:ro" \
-        -v "/etc/sudoers.d:/etc/sudoers.d:ro" \
-        -v "$HOME/.ccache:$workspaceCcacheDir:rw" \
-        -v "$REPODIR:$workspaceRepoDir:rw" \
-        -v "$localMavenRepo:$workspaceMavenRepoDir:rw" \
-        --workdir "$workspaceRepoDir/java/target/libcudf-cmake-build" \
-        ${imageName} \
-        scl enable devtoolset-9 \
-            "cmake $workspaceRepoDir/cpp \
-                -G${CMAKE_GENERATOR} \
-                -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-                -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-                -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache \
-                -DCMAKE_CXX_LINKER_LAUNCHER=ccache \
-                -DCMAKE_BUILD_TYPE=${BUILD_TYPE} \
-                -DCUDA_STATIC_RUNTIME=ON \
-                -DCMAKE_CUDA_ARCHITECTURES=${CUDF_CMAKE_CUDA_ARCHITECTURES} \
-                -DCMAKE_INSTALL_PREFIX=/usr/local/rapids \
-                -DUSE_NVTX=ON \
-                -DCUDF_USE_PROPRIETARY_NVCOMP=ON \
-                -DCUDF_USE_ARROW_STATIC=ON \
-                -DCUDF_ENABLE_ARROW_S3=OFF \
-                -DBUILD_TESTS=OFF \
-                -DCUDF_USE_PER_THREAD_DEFAULT_STREAM=ON \
-                -DRMM_LOGGING_LEVEL=OFF \
-                -DBUILD_SHARED_LIBS=OFF && \
-             cmake --build . --parallel ${PARALLEL_LEVEL} && \
-             cd $workspaceRepoDir/java && \
-             mvn ${MVN_PHASES:-"package"} \
-                -Dmaven.repo.local=$workspaceMavenRepoDir \
-                -DskipTests=${SKIP_TESTS:-false} \
-                -Dparallel.level=${PARALLEL_LEVEL} \
-                -Dcmake.ccache.opts='-DCMAKE_C_COMPILER_LAUNCHER=ccache \
-                                     -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-                                     -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache \
-                                     -DCMAKE_CXX_LINKER_LAUNCHER=ccache' \
-                -DCUDF_CPP_BUILD_DIR=$workspaceRepoDir/java/target/libcudf-cmake-build \
-                -DCUDA_STATIC_RUNTIME=ON \
-                -DCUDF_USE_PER_THREAD_DEFAULT_STREAM=ON \
-                -DUSE_GDS=ON \
-                -DGPU_ARCHS=${CUDF_CMAKE_CUDA_ARCHITECTURES} \
-                -DCUDF_JNI_LIBCUDF_STATIC=ON \
-                -Dtest=*,!CuFileTest,!CudaFatalTest"
+    export CCACHE_DISABLE=1
+    cmake -S $workspaceRepoDir/cpp \
+       -B ${CUDF_JAR_JAVA_BUILD_DIR}/libcudf-cmake-build \
+       -G${CMAKE_GENERATOR} \
+       -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+       -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+       -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache \
+       -DCMAKE_CXX_LINKER_LAUNCHER=ccache \
+       -DCMAKE_BUILD_TYPE=${BUILD_TYPE} \
+       -DCUDA_STATIC_RUNTIME=OFF \
+       -DCMAKE_CUDA_ARCHITECTURES=${CUDF_CMAKE_CUDA_ARCHITECTURES} \
+       -DCMAKE_INSTALL_PREFIX=/usr/local/rapids \
+       -DUSE_NVTX=${BUILD_NVTX} \
+       -DCUDF_USE_PROPRIETARY_NVCOMP=${USE_PROPRIETARY_NVCOMP} \
+       -DCUDF_USE_ARROW_STATIC=OFF \
+       -DCUDF_ENABLE_ARROW_S3=OFF \
+       -DCUDF_ENABLE_ARROW_PARQUET=ON \
+       -DBUILD_TESTS=OFF \
+       -DCUDF_USE_PER_THREAD_DEFAULT_STREAM=${BUILD_PER_THREAD_DEFAULT_STREAM} \
+       -DRMM_LOGGING_LEVEL=OFF \
+       -DBUILD_SHARED_LIBS=OFF && \
+    cd ${CUDF_JAR_JAVA_BUILD_DIR}/libcudf-cmake-build && \
+    cmake --build . --parallel ${PARALLEL_LEVEL} -v && \
+    cd $workspaceRepoDir/java && \
+    mvn ${MVN_PHASES:-"package"} \
+       -Dmaven.repo.local=$workspaceMavenRepoDir \
+       -DskipTests=${SKIP_TESTS:-false} \
+       -Dcmake.ccache.opts='-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_LINKER_LAUNCHER=ccache' \
+       -DCUDF_CPP_BUILD_DIR=$workspaceRepoDir/java/target/libcudf-cmake-build \
+       -DCUDA_STATIC_RUNTIME=OFF \
+       -DCUDF_USE_PER_THREAD_DEFAULT_STREAM=${BUILD_PER_THREAD_DEFAULT_STREAM} \
+       -DUSE_GDS=ON \
+       -DGPU_ARCHS=${CUDF_CMAKE_CUDA_ARCHITECTURES} \
+       -DCUDF_JNI_LIBCUDF_STATIC=ON \
+       -Dtest=*,!CuFileTest,!CudaFatalTest
+
 }
 
 if hasArg -h || hasArg --h || hasArg --help; then
@@ -192,6 +178,9 @@ fi
 # Process flags
 if hasArg -v; then
     VERBOSE_FLAG="-v"
+fi
+if hasArg -t; then
+    BUILD_TESTONLY=ON
 fi
 if hasArg -g; then
     BUILD_TYPE=Debug
@@ -266,7 +255,7 @@ if buildAll || hasArg libcudf || hasArg cudfjar; then
             echo "Building for the GPU architecture(s) $CUDF_CMAKE_CUDA_ARCHITECTURES ..."
         fi
     else
-        CUDF_CMAKE_CUDA_ARCHITECTURES="ALL"
+        CUDF_CMAKE_CUDA_ARCHITECTURES="RAPIDS"
         echo "Building for *ALL* supported GPU architectures..."
     fi
 fi
@@ -277,18 +266,35 @@ if buildAll || hasArg libcudf; then
         # zero the sccache statistics
         sccache --zero-stats
     fi
-
-    cmake -S $REPODIR/cpp -B ${LIB_BUILD_DIR} \
-          -DCMAKE_INSTALL_PREFIX=${INSTALL_PREFIX} \
-          -DCMAKE_CUDA_ARCHITECTURES=${CUDF_CMAKE_CUDA_ARCHITECTURES} \
-          -DUSE_NVTX=${BUILD_NVTX} \
-          -DCUDF_USE_PROPRIETARY_NVCOMP=${USE_PROPRIETARY_NVCOMP} \
-          -DBUILD_TESTS=${BUILD_TESTS} \
-          -DBUILD_BENCHMARKS=${BUILD_BENCHMARKS} \
-          -DDISABLE_DEPRECATION_WARNINGS=${BUILD_DISABLE_DEPRECATION_WARNINGS} \
-          -DCUDF_USE_PER_THREAD_DEFAULT_STREAM=${BUILD_PER_THREAD_DEFAULT_STREAM} \
-          -DCMAKE_BUILD_TYPE=${BUILD_TYPE} \
-          ${EXTRA_CMAKE_ARGS}
+    if hasArg -m; then 
+        cmake -S $REPODIR/cpp -B ${LIB_BUILD_DIR} \
+            -DCMAKE_INSTALL_PREFIX=${INSTALL_PREFIX} \
+            -DCMAKE_CUDA_ARCHITECTURES=${CUDF_CMAKE_CUDA_ARCHITECTURES} \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=1 \
+            -DMGPU_BUILD=ON \
+            -DBUILD_TESTONLY=${BUILD_TESTONLY} \
+            -DUSE_NVTX=${BUILD_NVTX} \
+            -DCUDF_USE_PROPRIETARY_NVCOMP=${USE_PROPRIETARY_NVCOMP} \
+            -DBUILD_TESTS=${BUILD_TESTS} \
+            -DBUILD_BENCHMARKS=${BUILD_BENCHMARKS} \
+            -DDISABLE_DEPRECATION_WARNINGS=${BUILD_DISABLE_DEPRECATION_WARNINGS} \
+            -DCUDF_USE_PER_THREAD_DEFAULT_STREAM=${BUILD_PER_THREAD_DEFAULT_STREAM} \
+            -DCMAKE_BUILD_TYPE=${BUILD_TYPE} \
+            ${EXTRA_CMAKE_ARGS}
+    else
+        cmake -S $REPODIR/cpp -B ${LIB_BUILD_DIR} \
+            -DCMAKE_INSTALL_PREFIX=${INSTALL_PREFIX} \
+            -DCMAKE_CUDA_ARCHITECTURES=${CUDF_CMAKE_CUDA_ARCHITECTURES} \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=1 \
+            -DUSE_NVTX=${BUILD_NVTX} \
+            -DCUDF_USE_PROPRIETARY_NVCOMP=${USE_PROPRIETARY_NVCOMP} \
+            -DBUILD_TESTS=${BUILD_TESTS} \
+            -DBUILD_BENCHMARKS=${BUILD_BENCHMARKS} \
+            -DDISABLE_DEPRECATION_WARNINGS=${BUILD_DISABLE_DEPRECATION_WARNINGS} \
+            -DCUDF_USE_PER_THREAD_DEFAULT_STREAM=${BUILD_PER_THREAD_DEFAULT_STREAM} \
+            -DCMAKE_BUILD_TYPE=${BUILD_TYPE} \
+            ${EXTRA_CMAKE_ARGS}
+    fi
 
     cd ${LIB_BUILD_DIR}
 
@@ -362,11 +368,20 @@ fi
 
 # Build libcudf_kafka library
 if hasArg libcudf_kafka; then
-    cmake -S $REPODIR/cpp/libcudf_kafka -B ${KAFKA_LIB_BUILD_DIR} \
-          -DCMAKE_INSTALL_PREFIX=${INSTALL_PREFIX} \
-          -DBUILD_TESTS=${BUILD_TESTS} \
-          -DCMAKE_BUILD_TYPE=${BUILD_TYPE} \
-          ${EXTRA_CMAKE_ARGS}
+    if hasArg -m; then 
+        cmake -S $REPODIR/cpp/libcudf_kafka -B ${KAFKA_LIB_BUILD_DIR} \
+            -DCMAKE_INSTALL_PREFIX=${INSTALL_PREFIX} \
+            -DBUILD_TESTS=${BUILD_TESTS} \
+            -DMGPU_BUILD=ON \
+            -DCMAKE_BUILD_TYPE=${BUILD_TYPE} \
+            ${EXTRA_CMAKE_ARGS}
+    else
+        cmake -S $REPODIR/cpp/libcudf_kafka -B ${KAFKA_LIB_BUILD_DIR} \
+            -DCMAKE_INSTALL_PREFIX=${INSTALL_PREFIX} \
+            -DBUILD_TESTS=${BUILD_TESTS} \
+            -DCMAKE_BUILD_TYPE=${BUILD_TYPE} \
+            ${EXTRA_CMAKE_ARGS}
+    fi
 
 
     cd ${KAFKA_LIB_BUILD_DIR}

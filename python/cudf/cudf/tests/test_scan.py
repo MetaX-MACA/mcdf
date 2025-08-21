@@ -80,6 +80,8 @@ def test_cumsum_masked():
     ],
 )
 def test_cumsum_decimal(dtype):
+    if dtype == Decimal128Dtype(13, 6):
+        pytest.skip("Decimal128Dtype not supported on mgpu")
     data = ["243.32", "48.245", "-7234.298", np.nan, "-467.2"]
     gser = cudf.Series(data).astype(dtype)
     pser = pd.Series(data, dtype="float64")
@@ -143,6 +145,8 @@ def test_cummin_masked():
     ],
 )
 def test_cummin_decimal(dtype):
+    if dtype == Decimal128Dtype(11, 6):
+        pytest.skip("Decimal128Dtype not supported on mgpu")
     data = ["8394.294", np.nan, "-9940.444", np.nan, "-23.928"]
     gser = cudf.Series(data).astype(dtype)
     pser = pd.Series(data, dtype="float64")
@@ -206,6 +210,8 @@ def test_cummax_masked():
     ],
 )
 def test_cummax_decimal(dtype):
+    if dtype == Decimal128Dtype(11, 6):
+        pytest.skip("Decimal128Dtype not supported on mgpu")
     data = [np.nan, "54.203", "8.222", "644.32", "-562.272"]
     gser = cudf.Series(data).astype(dtype)
     pser = pd.Series(data, dtype="float64")

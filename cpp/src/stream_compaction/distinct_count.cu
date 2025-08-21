@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2019-2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2019-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -130,15 +134,20 @@ cudf::size_type distinct_count(table_view const& keys,
   auto const has_null = nullate::DYNAMIC{cudf::has_nulls(keys)};
 
   hash_map_type key_map{compute_hash_table_size(num_rows),
-                        cuco::sentinel::empty_key{COMPACTION_EMPTY_KEY_SENTINEL},
-                        cuco::sentinel::empty_value{COMPACTION_EMPTY_VALUE_SENTINEL},
+                        cuco::empty_key{COMPACTION_EMPTY_KEY_SENTINEL},
+                        cuco::empty_value{COMPACTION_EMPTY_VALUE_SENTINEL},
                         detail::hash_table_allocator_type{default_allocator<char>{}, stream},
                         stream.value()};
 
   compaction_hash hash_key{has_null, *table_ptr};
   row_equality_comparator row_equal(has_null, *table_ptr, *table_ptr, nulls_equal);
   auto iter = cudf::detail::make_counting_transform_iterator(
+#ifdef MGPU_BUILD1
+// issue-15341 thrust iterator of cuco pair not work. fixed
+    0, [] __device__(size_type i) { return std::make_pair(i, i); });
+#else
     0, [] __device__(size_type i) { return cuco::make_pair(i, i); });
+#endif
 
   // when nulls are equal, insert non-null rows only to improve efficiency
   if (nulls_equal == null_equality::EQUAL and has_null) {

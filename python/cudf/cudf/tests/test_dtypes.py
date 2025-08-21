@@ -148,7 +148,8 @@ def test_struct_dtype_fields(fields):
 
 @pytest.mark.parametrize(
     "decimal_type",
-    [cudf.Decimal32Dtype, cudf.Decimal64Dtype, cudf.Decimal128Dtype],
+    [cudf.Decimal32Dtype, cudf.Decimal64Dtype #, cudf.Decimal128Dtype
+    ],
 )
 def test_decimal_dtype_arrow_roundtrip(decimal_type):
     dt = decimal_type(4, 2)

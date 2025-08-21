@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -92,7 +96,12 @@ struct gather_index_calculator {
     return found == end ? NULL_INDEX : *found;
   }
 
+#ifdef MGPU_BUILD
+  //  issue-11483 not fixed now. add __host __ temp for build
+  size_type __host__ __device__ operator()(size_type i) const
+#else
   size_type __device__ operator()(size_type i) const
+#endif
   {
     // preceding[i] includes the current row.
     auto const window_size = preceding[i] + following[i];

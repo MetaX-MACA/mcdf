@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -20,7 +24,7 @@
 
 extern "C" {
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_Aggregation_close(JNIEnv *env, jclass class_object,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_Aggregation_close(JNIEnv *env, jclass class_object,
                                                              jlong ptr) {
   try {
     cudf::jni::auto_set_device(env);
@@ -30,7 +34,7 @@ JNIEXPORT void JNICALL Java_ai_rapids_cudf_Aggregation_close(JNIEnv *env, jclass
   CATCH_STD(env, );
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation_createNoParamAgg(JNIEnv *env,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Aggregation_createNoParamAgg(JNIEnv *env,
                                                                          jclass class_object,
                                                                          jint kind) {
   try {
@@ -99,7 +103,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation_createNoParamAgg(JNIEnv 
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation_createNthAgg(JNIEnv *env,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Aggregation_createNthAgg(JNIEnv *env,
                                                                      jclass class_object,
                                                                      jint offset,
                                                                      jboolean include_nulls) {
@@ -113,7 +117,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation_createNthAgg(JNIEnv *env
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation_createDdofAgg(JNIEnv *env,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Aggregation_createDdofAgg(JNIEnv *env,
                                                                       jclass class_object,
                                                                       jint kind, jint ddof) {
   try {
@@ -135,7 +139,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation_createDdofAgg(JNIEnv *en
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation_createTDigestAgg(JNIEnv *env,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Aggregation_createTDigestAgg(JNIEnv *env,
                                                                          jclass class_object,
                                                                          jint kind, jint delta) {
   try {
@@ -157,7 +161,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation_createTDigestAgg(JNIEnv 
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation_createCountLikeAgg(JNIEnv *env,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Aggregation_createCountLikeAgg(JNIEnv *env,
                                                                            jclass class_object,
                                                                            jint kind,
                                                                            jboolean include_nulls) {
@@ -182,7 +186,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation_createCountLikeAgg(JNIEn
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation_createQuantAgg(JNIEnv *env,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Aggregation_createQuantAgg(JNIEnv *env,
                                                                        jclass class_object,
                                                                        jint j_method,
                                                                        jdoubleArray j_quantiles) {
@@ -201,7 +205,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation_createQuantAgg(JNIEnv *e
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation_createLeadLagAgg(JNIEnv *env,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Aggregation_createLeadLagAgg(JNIEnv *env,
                                                                          jclass class_object,
                                                                          jint kind, jint offset) {
   try {
@@ -223,7 +227,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation_createLeadLagAgg(JNIEnv 
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation_createCollectListAgg(
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Aggregation_createCollectListAgg(
     JNIEnv *env, jclass class_object, jboolean include_nulls) {
   try {
     cudf::jni::auto_set_device(env);
@@ -235,7 +239,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation_createCollectListAgg(
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation_createCollectSetAgg(JNIEnv *env,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Aggregation_createCollectSetAgg(JNIEnv *env,
                                                                             jclass class_object,
                                                                             jboolean include_nulls,
                                                                             jboolean nulls_equal,
@@ -255,7 +259,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation_createCollectSetAgg(JNIE
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_Aggregation_createMergeSetsAgg(JNIEnv *env,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_Aggregation_createMergeSetsAgg(JNIEnv *env,
                                                                            jclass class_object,
                                                                            jboolean nulls_equal,
                                                                            jboolean nans_equal) {

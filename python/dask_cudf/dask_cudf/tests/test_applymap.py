@@ -18,6 +18,7 @@ from dask_cudf.tests.utils import _make_random_frame
     ],
 )
 @pytest.mark.parametrize("has_na", [True, False])
+@pytest.mark.skip("not support udf on mgpu")
 def test_applymap_basic(func, has_na):
     size = 2000
     pdf, dgdf = _make_random_frame(size, include_na=False)

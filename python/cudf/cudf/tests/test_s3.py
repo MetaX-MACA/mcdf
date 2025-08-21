@@ -308,7 +308,6 @@ def test_read_parquet_ext(
         expect = pdf_ext[columns] if columns else pdf_ext
     assert_eq(expect, got1)
 
-
 def test_read_parquet_multi_file(s3_base, s3so, pdf):
     fname_1 = "test_parquet_reader_multi_file_1.parquet"
     buffer_1 = BytesIO()
@@ -381,6 +380,7 @@ def test_read_parquet_filters(s3_base, s3so, pdf_ext, precache):
 
 
 @pytest.mark.parametrize("partition_cols", [None, ["String"]])
+@pytest.mark.maca_slow
 def test_write_parquet(s3_base, s3so, pdf, partition_cols):
     fname_cudf = "test_parquet_writer_cudf"
     fname_pandas = "test_parquet_writer_pandas"
@@ -479,7 +479,7 @@ def test_read_orc_arrow_nativefile(s3_base, s3so, datadir, columns):
         expect = expect[columns]
     assert_eq(expect, got)
 
-
+@pytest.mark.maca_slow
 def test_write_orc(s3_base, s3so, pdf):
     fname = "test_orc_writer.orc"
     bucket = "orc"
@@ -493,7 +493,7 @@ def test_write_orc(s3_base, s3so, pdf):
 
     assert_eq(pdf, got)
 
-
+@pytest.mark.maca_slow
 def test_write_chunked_parquet(s3_base, s3so):
     df1 = cudf.DataFrame({"b": [10, 11, 12], "a": [1, 2, 3]})
     df2 = cudf.DataFrame({"b": [20, 30, 50], "a": [3, 2, 1]})

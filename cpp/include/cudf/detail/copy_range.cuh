@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -80,15 +84,25 @@ __global__ void copy_range_kernel(SourceValueIterator source_value_begin,
 
     if (has_validity) {  // update bitmask
       const bool valid      = in_range && *(source_validity_begin + source_idx);
+#ifdef MGPU_BUILD
+      const cudf::bitmask_type active_mask = __ballot_sync(0xFFFF'FFFF'FFFF'FFFFull, in_range);
+      const cudf::bitmask_type valid_mask  = __ballot_sync(0xFFFF'FFFF'FFFF'FFFFull, valid);
+      const cudf::bitmask_type warp_mask   = active_mask & valid_mask;
+#else
       const int active_mask = __ballot_sync(0xFFFF'FFFFu, in_range);
       const int valid_mask  = __ballot_sync(0xFFFF'FFFFu, valid);
       const int warp_mask   = active_mask & valid_mask;
+#endif
 
       cudf::bitmask_type old_mask = target.get_mask_word(mask_idx);
       if (lane_id == leader_lane) {
         cudf::bitmask_type new_mask = (old_mask & ~active_mask) | warp_mask;
         target.set_mask_word(mask_idx, new_mask);
+#ifdef MGPU_BUILD
+        warp_null_change += __popcll(active_mask & old_mask) - __popcll(active_mask & new_mask);
+#else
         warp_null_change += __popc(active_mask & old_mask) - __popc(active_mask & new_mask);
+#endif
       }
     }
 

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, NVIDIA CORPORATION.
+ * Copyright (c) 2019-2023, NVIDIA CORPORATION.
  *
  * Copyright 2018-2019 BlazingDB, Inc.
  *     Copyright 2018 Christian Noboa Mardini <christian@blazingdb.com>
@@ -17,15 +17,13 @@
  * limitations under the License.
  */
 
-#include <cudf/binaryop.hpp>
-
 #include <tests/binaryop/assert-binops.h>
 #include <tests/binaryop/binop-fixture.hpp>
+#include <tests/binaryop/util/operation.h>
 #include <tests/binaryop/util/runtime_support.h>
 
-namespace cudf {
-namespace test {
-namespace binop {
+#include <cudf/binaryop.hpp>
+
 struct BinaryOperationGenericPTXTest : public BinaryOperationTest {
  protected:
   void SetUp() override
@@ -36,6 +34,10 @@ struct BinaryOperationGenericPTXTest : public BinaryOperationTest {
 
 TEST_F(BinaryOperationGenericPTXTest, CAdd_Vector_Vector_FP32_FP32_FP32)
 {
+#ifdef issue_15361_128_BIT
+  //  issue-15361 128bit need develop in the future.
+  GTEST_SKIP();
+#else
   // c = a*a*a + b
   const char* ptx =
     R"***(
@@ -87,14 +89,19 @@ TEST_F(BinaryOperationGenericPTXTest, CAdd_Vector_Vector_FP32_FP32_FP32)
   auto lhs = make_random_wrapped_column<TypeLhs>(500);
   auto rhs = make_random_wrapped_column<TypeRhs>(500);
 
-  auto out = cudf::binary_operation(lhs, rhs, ptx, data_type(type_to_id<TypeOut>()));
+  auto out = cudf::binary_operation(lhs, rhs, ptx, cudf::data_type(cudf::type_to_id<TypeOut>()));
 
   // pow has a max ULP error of 2 per CUDA programming guide
   ASSERT_BINOP<TypeOut, TypeLhs, TypeRhs>(*out, lhs, rhs, CADD, NearEqualComparator<TypeOut>{2});
+#endif
 }
 
 TEST_F(BinaryOperationGenericPTXTest, CAdd_Vector_Vector_INT64_INT32_INT32)
 {
+#ifdef issue_15361_128_BIT
+  //  issue-15361 128bit need develop in the future.
+  GTEST_SKIP();
+#else
   // c = a*a*a + b
   const char* ptx =
     R"***(
@@ -147,13 +154,18 @@ TEST_F(BinaryOperationGenericPTXTest, CAdd_Vector_Vector_INT64_INT32_INT32)
   auto lhs = make_random_wrapped_column<TypeLhs>(500);
   auto rhs = make_random_wrapped_column<TypeRhs>(500);
 
-  auto out = cudf::binary_operation(lhs, rhs, ptx, data_type(type_to_id<TypeOut>()));
+  auto out = cudf::binary_operation(lhs, rhs, ptx, cudf::data_type(cudf::type_to_id<TypeOut>()));
 
   ASSERT_BINOP<TypeOut, TypeLhs, TypeRhs>(*out, lhs, rhs, CADD);
+#endif
 }
 
 TEST_F(BinaryOperationGenericPTXTest, CAdd_Vector_Vector_INT64_INT32_INT64)
 {
+#ifdef issue_15361_128_BIT
+  //  issue-15361 128bit need develop in the future.
+  GTEST_SKIP();
+#endif
   // c = a*a*a + b*b
   const char* ptx =
     R"***(
@@ -208,11 +220,7 @@ TEST_F(BinaryOperationGenericPTXTest, CAdd_Vector_Vector_INT64_INT32_INT64)
   auto lhs = make_random_wrapped_column<TypeLhs>(500);
   auto rhs = make_random_wrapped_column<TypeRhs>(500);
 
-  auto out = cudf::binary_operation(lhs, rhs, ptx, data_type(type_to_id<TypeOut>()));
+  auto out = cudf::binary_operation(lhs, rhs, ptx, cudf::data_type(cudf::type_to_id<TypeOut>()));
 
   ASSERT_BINOP<TypeOut, TypeLhs, TypeRhs>(*out, lhs, rhs, CADD);
 }
-
-}  // namespace binop
-}  // namespace test
-}  // namespace cudf

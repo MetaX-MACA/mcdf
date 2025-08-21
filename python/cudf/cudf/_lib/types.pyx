@@ -1,3 +1,5 @@
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
 # Copyright (c) 2020-2022, NVIDIA CORPORATION.
 
 from enum import IntEnum
@@ -16,6 +18,8 @@ from cudf._lib.types cimport (
 )
 
 import cudf
+
+size_type_dtype = np.dtype("int32")
 
 
 class TypeId(IntEnum):

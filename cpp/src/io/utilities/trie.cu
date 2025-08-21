@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -39,7 +43,9 @@ rmm::device_uvector<serial_trie_node> create_serialized_trie(const std::vector<s
   static constexpr int alphabet_size = std::numeric_limits<char>::max() + 1;
   struct TreeTrieNode {
     using TrieNodePtr                 = std::unique_ptr<TreeTrieNode>;
-    std::vector<TrieNodePtr> children = std::vector<TrieNodePtr>(alphabet_size);
+    // std::vector<TrieNodePtr> children = std::vector<TrieNodePtr>(alphabet_size);
+    // issue-17693 llvm12 vector memory pool have bug. ubuntu18.04+gcc9.5 stdc++ will crash at 57 make_unique<TreeTrieNode>.
+    std::array<TrieNodePtr, alphabet_size> children;
     bool is_end_of_word               = false;
   };
 

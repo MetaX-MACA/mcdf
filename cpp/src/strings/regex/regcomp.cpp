@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.  All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -166,7 +170,12 @@ class regex_parser {
       } count;
     } d;
     Item(int32_t type, char32_t chr) : type{type}, d{chr} {}
+#ifdef MGPU_BUILD
+    // issue-12625 -Wbraced-scalar-init
+    Item(int32_t type, int32_t id) : type{type}, d{.cclass_id=id} {}
+#else
     Item(int32_t type, int32_t id) : type{type}, d{.cclass_id{id}} {}
+#endif
     Item(int32_t type, int16_t n, int16_t m) : type{type}, d{.count{n, m}} {}
   };
 
@@ -502,8 +511,14 @@ class regex_parser {
         }
         case 'b': return BOW;
         case 'B': return NBOW;
-        case 'A': return BOL;
-        case 'Z': return EOL;
+        case 'A': {
+          _chr = chr;
+          return BOL;
+        }
+        case 'Z': {
+          _chr = chr;
+          return EOL;
+        }
         default: {
           // let valid escapable chars fall through as literal CHAR
           if (chr &&
@@ -533,11 +548,11 @@ class regex_parser {
                                                          : static_cast<int32_t>(LBRA);
       case ')': return RBRA;
       case '^': {
-        _chr = chr;
+        _chr = is_multiline(_flags) ? chr : '\n';
         return BOL;
       }
       case '$': {
-        _chr = chr;
+        _chr = is_multiline(_flags) ? chr : '\n';
         return EOL;
       }
       case '[': return build_cclass();
@@ -954,7 +969,7 @@ class regex_compiler {
     } else if (token == CHAR) {
       _prog.inst_at(inst_id).u1.c = yy;
     } else if (token == BOL || token == EOL) {
-      _prog.inst_at(inst_id).u1.c = is_multiline(_flags) ? yy : '\n';
+      _prog.inst_at(inst_id).u1.c = yy;
     }
     push_and(inst_id, inst_id);
     _last_was_and = true;

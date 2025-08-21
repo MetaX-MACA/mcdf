@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2018-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -349,7 +353,7 @@ __device__ void snappy_decode_symbols(unsnap_state_s* s, uint32_t t)
         }
       }
       // Check if the batch was stopped by a 3-byte or 4-byte literal
-      if (batch_len < batch_size - 2 && shuffle(b0 & ~4, batch_len) == 8) {
+      if (batch_len < batch_size - 2 && shuffle(b0 & ~4, batch_len) == 8 && t < 32) {
         // If so, run a slower version of the above that can also handle 3/4-byte literal sequences
         uint32_t batch_add;
         do {
@@ -685,15 +689,15 @@ __global__ void __launch_bounds__(block_size)
   }
   __syncthreads();
   if (!s->error) {
-    if (t < 32) {
+    if (t < 64) {
       // WARP0: decode lengths and offsets
       snappy_decode_symbols(s, t);
-    } else if (t < 64) {
+    } else if (t < 64 * 2) {
       // WARP1: prefetch byte stream for WARP0
-      snappy_prefetch_bytestream(s, t & 0x1f);
-    } else if (t < 96) {
+      snappy_prefetch_bytestream(s, t & 0x3f);
+    } else if (t < 64 * 3) {
       // WARP2: LZ77
-      snappy_process_symbols(s, t & 0x1f, temp_storage);
+      snappy_process_symbols(s, t & 0x3f, temp_storage);
     }
     __syncthreads();
   }
@@ -714,10 +718,10 @@ void gpu_unsnap(device_span<device_span<uint8_t const> const> inputs,
                 device_span<compression_result> results,
                 rmm::cuda_stream_view stream)
 {
-  dim3 dim_block(128, 1);           // 4 warps per stream, 1 stream per block
+  dim3 dim_block(256, 1);           // 4 warps per stream, 1 stream per block
   dim3 dim_grid(inputs.size(), 1);  // TODO: Check max grid dimensions vs max expected count
 
-  unsnap_kernel<128><<<dim_grid, dim_block, 0, stream.value()>>>(inputs, outputs, results);
+  unsnap_kernel<256><<<dim_grid, dim_block, 0, stream.value()>>>(inputs, outputs, results);
 }
 
 }  // namespace io

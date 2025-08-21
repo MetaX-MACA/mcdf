@@ -4,9 +4,9 @@ import operator
 import cupy as cp
 import numpy as np
 import pytest
-from numba import cuda, types
-from numba.cuda import compile_ptx
-from numba.np.numpy_support import from_dtype
+from numbax import cuda, types
+from numbax.cuda import compile_ptx
+from numbax.np.numpy_support import from_dtype
 
 from cudf import NA
 from cudf.core.udf.api import Masked
@@ -61,6 +61,7 @@ number_ids = tuple(str(t) for t in number_types)
 
 @pytest.mark.parametrize("op", unary_ops)
 @pytest.mark.parametrize("ty", number_types, ids=number_ids)
+@pytest.mark.maca_failed
 def test_compile_masked_unary(op, ty):
     def func(x):
         return op(x)
@@ -71,6 +72,7 @@ def test_compile_masked_unary(op, ty):
 
 @pytest.mark.parametrize("op", arith_ops)
 @pytest.mark.parametrize("ty", number_types, ids=number_ids)
+@pytest.mark.maca_failed
 def test_execute_masked_binary(op, ty):
     @cuda.jit(device=True)
     def func(x, y):
@@ -113,6 +115,7 @@ def test_execute_masked_binary(op, ty):
 @pytest.mark.parametrize("op", ops)
 @pytest.mark.parametrize("ty", number_types, ids=number_ids)
 @pytest.mark.parametrize("constant", [1, 1.5])
+@pytest.mark.maca_failed
 def test_compile_arith_masked_vs_constant(op, ty, constant):
     def func(x):
         return op(x, constant)
@@ -130,6 +133,7 @@ def test_compile_arith_masked_vs_constant(op, ty, constant):
 @pytest.mark.parametrize("op", ops)
 @pytest.mark.parametrize("ty", number_types, ids=number_ids)
 @pytest.mark.parametrize("constant", [1, 1.5])
+@pytest.mark.maca_failed
 def test_compile_arith_constant_vs_masked(op, ty, constant):
     def func(x):
         return op(constant, x)
@@ -142,6 +146,7 @@ def test_compile_arith_constant_vs_masked(op, ty, constant):
 
 @pytest.mark.parametrize("op", ops)
 @pytest.mark.parametrize("ty", number_types, ids=number_ids)
+@pytest.mark.maca_failed
 def test_compile_arith_masked_vs_na(op, ty):
     def func(x):
         return op(x, NA)
@@ -154,6 +159,7 @@ def test_compile_arith_masked_vs_na(op, ty):
 
 @pytest.mark.parametrize("op", ops)
 @pytest.mark.parametrize("ty", number_types, ids=number_ids)
+@pytest.mark.maca_failed
 def test_compile_arith_na_vs_masked(op, ty):
     def func(x):
         return op(NA, x)
@@ -169,6 +175,7 @@ def test_compile_arith_na_vs_masked(op, ty):
     ((False, True), (True, False), (True, True)),
     ids=("um", "mu", "mm"),
 )
+@pytest.mark.maca_failed
 def test_compile_arith_masked_ops(op, left_dtype, right_dtype, masked):
     def func(x, y):
         return op(x, y)
@@ -195,6 +202,7 @@ def func_na_is_x(x):
 
 
 @pytest.mark.parametrize("fn", (func_x_is_na, func_na_is_x))
+@pytest.mark.maca_failed
 def test_is_na(fn):
 
     valid = Masked(1, True)
@@ -284,6 +292,7 @@ na_comparison_funcs = (
 
 @pytest.mark.parametrize("fn", na_comparison_funcs)
 @pytest.mark.parametrize("ty", number_types, ids=number_ids)
+@pytest.mark.maca_failed
 def test_na_masked_comparisons(fn, ty):
 
     device_fn = cuda.jit(device=True)(fn)

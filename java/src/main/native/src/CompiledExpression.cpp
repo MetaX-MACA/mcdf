@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -338,7 +342,7 @@ std::unique_ptr<cudf::jni::ast::compiled_expr> compile_serialized_ast(jni_serial
 
 extern "C" {
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ast_CompiledExpression_compile(JNIEnv *env, jclass,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_ast_CompiledExpression_compile(JNIEnv *env, jclass,
                                                                            jbyteArray jni_data) {
   JNI_NULL_CHECK(env, jni_data, "Serialized AST data is null", 0);
   try {
@@ -352,7 +356,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ast_CompiledExpression_compile(JNIEn
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ast_CompiledExpression_computeColumn(JNIEnv *env,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_ast_CompiledExpression_computeColumn(JNIEnv *env,
                                                                                  jclass,
                                                                                  jlong j_ast,
                                                                                  jlong j_table) {
@@ -369,7 +373,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_ast_CompiledExpression_computeColumn
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_ast_CompiledExpression_destroy(JNIEnv *env, jclass,
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_ast_CompiledExpression_destroy(JNIEnv *env, jclass,
                                                                           jlong jni_handle) {
   try {
     cudf::jni::auto_set_device(env);

@@ -1,5 +1,5 @@
 # =============================================================================
-# Copyright (c) 2022, NVIDIA CORPORATION.
+# Copyright (c) 2022-2023, NVIDIA CORPORATION.
 #
 # Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
 # in compliance with the License. You may obtain a copy of the License at
@@ -12,11 +12,30 @@
 # the License.
 # =============================================================================
 
+set(CMAKE_VERBOSE_MAKEFILE ON CACHE BOOL "ON" FORCE)
+
 cmake_minimum_required(VERSION 3.23.1 FATAL_ERROR)
 
 set(cudf_version 23.02.00)
 
+if(DEFINED ENV{RAPIDS_CMAKE_BREANCH})
+  set(rapids-cmake-branch $ENV{RAPIDS_CMAKE_BREANCH})
+endif()
+
 include(../../fetch_rapids.cmake)
+include(rapids-cuda)
+rapids_cuda_init_architectures(cudf-python)
+
+option(MGPU_BUILD "Build on MGPU" ON)
+if(MGPU_BUILD)
+  if(DEFINED ENV{MACA_PATH})
+    set(WCUDA_PATH $ENV{MACA_PATH}/tools/cu-bridge)
+  else()
+    message(FATAL_ERROR "Please set env parameter MACA_PATH")
+  endif()
+
+  list(APPEND CMAKE_MODULE_PATH "${WCUDA_PATH}/cmake_module/maca")
+endif()
 
 project(
   cudf-python
@@ -25,14 +44,14 @@ project(
             # language to be enabled here. The test project that is built in scikit-build to verify
             # various linking options for the python library is hardcoded to build with C, so until
             # that is fixed we need to keep C.
-            C CXX
+            C CXX CUDA
 )
 
 option(FIND_CUDF_CPP "Search for existing CUDF C++ installations before defaulting to local files"
        OFF
 )
 option(CUDF_BUILD_WHEELS "Whether this build is generating a Python wheel." OFF)
-option(USE_LIBARROW_FROM_PYARROW "Use the libarrow contained within pyarrow." OFF)
+option(USE_LIBARROW_FROM_PYARROW "Use the libarrow contained within pyarrow." ON)
 mark_as_advanced(USE_LIBARROW_FROM_PYARROW)
 
 # Always build wheels against the pyarrow libarrow.
@@ -116,7 +135,24 @@ endif()
 
 rapids_cython_init()
 
+if(MGPU_BUILD)
+  if(DEFINED ENV{MACA_PATH})
+    set(WCUDA_PATH $ENV{MACA_PATH}/tools/cu-bridge)
+  else()
+    message(FATAL_ERROR "Please set env parameter MACA_PATH")
+  endif()
+
+  set(CMAKE_CUDA_COMPILER "${WCUDA_PATH}/bin/cucc")
+  set(CMAKE_CXX_COMPILER "${WCUDA_PATH}/bin/cucc")
+  set(CMAKE_C_COMPILER "${WCUDA_PATH}/bin/cucc")
+  set(CMAKE_MODULE_PATH="${WCUDA_PATH}/cmake_module/maca")
+
+  set(CMAKE_LINKER "${WCUDA_PATH}/bin/cucc")
+  set(CMAKE_CUDA_LINK_EXECUTABLE "<CMAKE_LINKER> <OBJECTS> -o <TARGET> <LINK_LIBRARIES>")
+endif()
+
 add_subdirectory(cudf/_lib)
+#add_subdirectory(udf_cpp/groupby)
 
 include(cmake/Modules/ProtobufHelpers.cmake)
 codegen_protoc(cudf/utils/metadata/orc_column_statistics.proto)

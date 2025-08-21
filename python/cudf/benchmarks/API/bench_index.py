@@ -1,3 +1,5 @@
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
 # Copyright (c) 2022, NVIDIA CORPORATION.
 
 """Benchmarks of Index methods."""
@@ -8,7 +10,7 @@ from utils import benchmark_with_object
 
 
 @pytest.mark.parametrize("N", [100, 1_000_000])
-def bench_construction(benchmark, N):
+def bench_idx_construction(benchmark, N):
     benchmark(cudf.Index, cupy.random.rand(N))
 
 

@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -83,7 +87,12 @@ constexpr size_type count_digits(IntegerType value)
     auto constexpr max_digits = cuda::std::numeric_limits<IntegerType>::digits10 + 1;
 
     size_type digits = 1;
+#ifndef issue_15361_128_BIT
+// issue-19370
     __int128_t pow10 = 10;
+#else
+    int64_t pow10 = 10;
+#endif
     for (; digits < max_digits; ++digits, pow10 *= 10)
       if (value < pow10) break;
     return digits;

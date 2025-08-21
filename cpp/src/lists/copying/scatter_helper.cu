@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2021-2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2021-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -334,12 +338,15 @@ struct list_child_constructor {
       });
 
     // child_list_views should now have been populated, with source and target references.
-
+#ifdef issue_12127
+    auto begin = thrust::make_transform_iterator(
+      child_list_views.begin(), [] __host__ __device__(auto const& row) { return row.size(); });
+#else
     auto begin = thrust::make_transform_iterator(
       child_list_views.begin(), [] __device__(auto const& row) { return row.size(); });
-
-    auto child_offsets = cudf::strings::detail::make_offsets_child_column(
-      begin, begin + child_list_views.size(), stream, mr);
+#endif
+    auto child_offsets = std::get<0>(
+      cudf::detail::make_offsets_child_column(begin, begin + child_list_views.size(), stream, mr));
 
     auto child_column = cudf::type_dispatcher<dispatch_storage_type>(
       source_lists_column_view.child().child(1).type(),

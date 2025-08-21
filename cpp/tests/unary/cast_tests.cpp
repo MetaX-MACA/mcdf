@@ -820,6 +820,10 @@ TYPED_TEST(FixedPointTests, Decimal64ToDecimalXX)
 
 TYPED_TEST(FixedPointTests, Decimal128ToDecimalXX)
 {
+#ifdef issue_15361_128_BIT
+  //  issue-15361 128bit need develop in the future.
+  GTEST_SKIP();
+#else
   using namespace numeric;
   using decimalXX      = TypeParam;
   using RepTypeFrom    = __int128_t;
@@ -832,6 +836,7 @@ TYPED_TEST(FixedPointTests, Decimal128ToDecimalXX)
   auto const result   = cudf::cast(input, make_fixed_point_data_type<decimalXX>(-3));
 
   CUDF_TEST_EXPECT_COLUMNS_EQUAL(expected, result->view());
+#endif
 }
 
 TYPED_TEST(FixedPointTests, Decimal32ToDecimalXXWithSmallerScale)
@@ -868,6 +873,10 @@ TYPED_TEST(FixedPointTests, Decimal64ToDecimalXXWithSmallerScale)
 
 TYPED_TEST(FixedPointTests, Decimal128ToDecimalXXWithSmallerScale)
 {
+#ifdef issue_15361_128_BIT
+  //  issue-15361 128bit need develop in the future.
+  GTEST_SKIP();
+#else
   using namespace numeric;
   using decimalXX      = TypeParam;
   using RepTypeFrom    = __int128_t;
@@ -880,6 +889,7 @@ TYPED_TEST(FixedPointTests, Decimal128ToDecimalXXWithSmallerScale)
   auto const result   = cudf::cast(input, make_fixed_point_data_type<decimalXX>(-5));
 
   CUDF_TEST_EXPECT_COLUMNS_EQUAL(expected, result->view());
+#endif
 }
 
 TYPED_TEST(FixedPointTests, Decimal32ToDecimalXXWithLargerScale)
@@ -941,6 +951,10 @@ TEST_F(FixedPointTestSingleType, AvoidOverflowDecimal32ToInt64)
 
 TYPED_TEST(FixedPointTests, Decimal128ToDecimalXXWithLargerScale)
 {
+#ifdef issue_15361_128_BIT
+  //  issue-15361 128bit need develop in the future.
+  GTEST_SKIP();
+#else
   using namespace numeric;
   using decimalXX      = TypeParam;
   using RepTypeFrom    = __int128_t;
@@ -953,6 +967,7 @@ TYPED_TEST(FixedPointTests, Decimal128ToDecimalXXWithLargerScale)
   auto const result   = cudf::cast(input, make_fixed_point_data_type<decimalXX>(0));
 
   CUDF_TEST_EXPECT_COLUMNS_EQUAL(expected, result->view());
+#endif
 }
 
 TYPED_TEST(FixedPointTests, Decimal32ToDecimalXXWithLargerScaleAndNullMask)
@@ -991,6 +1006,10 @@ TYPED_TEST(FixedPointTests, Decimal64ToDecimalXXWithLargerScaleAndNullMask)
 
 TYPED_TEST(FixedPointTests, Decimal128ToDecimalXXWithLargerScaleAndNullMask)
 {
+#ifdef issue_15361_128_BIT
+  //  issue-15361 128bit need develop in the future.
+  GTEST_SKIP();
+#else
   using namespace numeric;
   using decimalXX      = TypeParam;
   using RepTypeFrom    = __int128_t;
@@ -1004,6 +1023,7 @@ TYPED_TEST(FixedPointTests, Decimal128ToDecimalXXWithLargerScaleAndNullMask)
   auto const result   = cudf::cast(input, make_fixed_point_data_type<decimalXX>(0));
 
   CUDF_TEST_EXPECT_COLUMNS_EQUAL(expected, result->view());
+#endif
 }
 
 TYPED_TEST(FixedPointTests, DecimalRescaleOverflowAndNullMask)

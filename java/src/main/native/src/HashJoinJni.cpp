@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -20,7 +24,7 @@
 
 extern "C" {
 
-JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_HashJoin_create(JNIEnv *env, jclass, jlong j_table,
+JNIEXPORT jlong JNICALL Java_ai_mxmap_cudf_HashJoin_create(JNIEnv *env, jclass, jlong j_table,
                                                             jboolean j_nulls_equal) {
   JNI_NULL_CHECK(env, j_table, "table handle is null", 0);
   try {
@@ -33,7 +37,7 @@ JNIEXPORT jlong JNICALL Java_ai_rapids_cudf_HashJoin_create(JNIEnv *env, jclass,
   CATCH_STD(env, 0);
 }
 
-JNIEXPORT void JNICALL Java_ai_rapids_cudf_HashJoin_destroy(JNIEnv *env, jclass, jlong j_handle) {
+JNIEXPORT void JNICALL Java_ai_mxmap_cudf_HashJoin_destroy(JNIEnv *env, jclass, jlong j_handle) {
   try {
     cudf::jni::auto_set_device(env);
     auto hash_join_ptr = reinterpret_cast<cudf::hash_join *>(j_handle);

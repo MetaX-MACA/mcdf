@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -113,7 +117,11 @@ __global__ void concatenate_masks_kernel(column_device_view const* views,
 {
   size_type mask_index = threadIdx.x + blockIdx.x * blockDim.x;
 
+#ifdef MGPU_BUILD
+  auto active_mask = __ballot_sync(0xFFFF'FFFF'FFFF'FFFFull, mask_index < number_of_mask_bits);
+#else
   auto active_mask = __ballot_sync(0xFFFF'FFFFu, mask_index < number_of_mask_bits);
+#endif
 
   while (mask_index < number_of_mask_bits) {
     size_type const source_view_index =
@@ -176,8 +184,13 @@ __global__ void fused_concatenate_kernel(column_device_view const* input_views,
   int64_t output_index       = threadIdx.x + blockIdx.x * blockDim.x;
   size_type warp_valid_count = 0;
 
+#ifdef MGPU_BUILD
+  bitmask_type active_mask;
+  if (Nullable) { active_mask = __ballot_sync(0xFFFF'FFFF'FFFF'FFFFull, output_index < output_size); }
+#else
   unsigned active_mask;
   if (Nullable) { active_mask = __ballot_sync(0xFFFF'FFFFu, output_index < output_size); }
+#endif
   while (output_index < output_size) {
     // Lookup input index by searching for output index in offsets
     auto const offset_it            = thrust::prev(thrust::upper_bound(
@@ -199,7 +212,11 @@ __global__ void fused_concatenate_kernel(column_device_view const* input_views,
         output_view.null_mask()[word_index(output_index)] = new_word;
       }
 
+#ifdef MGPU_BUILD
+      warp_valid_count += __popcll(new_word);
+#else
       warp_valid_count += __popc(new_word);
+#endif
     }
 
     output_index += blockDim.x * gridDim.x;

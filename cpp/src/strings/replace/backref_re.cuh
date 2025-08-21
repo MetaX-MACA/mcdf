@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2020-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -83,12 +87,18 @@ struct backrefs_fn {
             lpos_template += copy_length;
           }
           // extract the specific group's string for this backref's index
+          //  issue-12598 mccub optional value() not support device code. it need a experimental feature. mgpu will not support it.
+          bool has_value = true;
           auto extracted = prog.extract(prog_idx, d_str, begin, end, backref.first - 1);
-          if (!extracted || (extracted.value().second <= extracted.value().first)) {
+          //  handles empty strings. for empty end will be 0 . conflict with this result
+          if(extracted.first ==0 && extracted.second == -1 ){
+            has_value = false;
+          }
+          if (!has_value || (extracted.second <= extracted.first)) {
             return;  // no value for this backref number; that is ok
           }
-          auto spos_extract = d_str.byte_offset(extracted.value().first);   // convert
-          auto epos_extract = d_str.byte_offset(extracted.value().second);  // to bytes
+          auto spos_extract = d_str.byte_offset(extracted.first);   // convert
+          auto epos_extract = d_str.byte_offset(extracted.second);  // to bytes
           nbytes += epos_extract - spos_extract;
           if (out_ptr) {
             out_ptr =

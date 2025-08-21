@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2019-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -110,7 +114,12 @@ struct null_replaced_value_accessor {
     if (has_nulls) CUDF_EXPECTS(col.nullable(), "column with nulls must have a validity bitmask");
   }
 
-  __device__ inline Element const operator()(cudf::size_type i) const
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ inline Element const operator()(cudf::size_type i) const
+#else
+  __host__ __device__ inline Element const operator()(cudf::size_type i) const
+#endif
   {
     return has_nulls && col.is_null_nocheck(i) ? null_replacement : col.element<Element>(i);
   }
@@ -146,7 +155,12 @@ struct validity_accessor {
     }
   }
 
-  __device__ inline bool operator()(cudf::size_type i) const
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ inline bool operator()(cudf::size_type i) const
+#else
+  __host__ __device__ inline bool operator()(cudf::size_type i) const
+#endif
   {
     if constexpr (safe) {
       return col.is_valid(i);
@@ -361,7 +375,12 @@ struct scalar_value_accessor {
                  "the data type mismatch");
   }
 
-  __device__ inline Element const operator()(size_type) const { return dscalar.value(); }
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ inline Element const operator()(size_type) const { return dscalar.value(); }
+#else
+  __host__ __device__ inline Element const operator()(size_type) const { return dscalar.value(); }
+#endif
 };
 
 /**
@@ -425,7 +444,12 @@ struct scalar_optional_accessor : public scalar_value_accessor<Element> {
   {
   }
 
-  __device__ inline value_type const operator()(size_type) const
+#ifdef MGPU_BUILD
+    //  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ inline value_type const operator()(size_type) const
+#else
+  __host__ __device__ inline value_type const operator()(size_type) const
+#endif
   {
     if (has_nulls && !super_t::dscalar.is_valid()) { return value_type{thrust::nullopt}; }
 
@@ -456,8 +480,11 @@ struct scalar_pair_accessor : public scalar_value_accessor<Element> {
   using super_t    = scalar_value_accessor<Element>;
   using value_type = thrust::pair<Element, bool>;
   scalar_pair_accessor(scalar const& scalar_value) : scalar_value_accessor<Element>(scalar_value) {}
-
-  __device__ inline value_type const operator()(size_type) const
+#ifdef issue_12127
+  __host__ __device__ inline value_type const operator()(size_type) const
+#else
+  __host__ __device__ inline value_type const operator()(size_type) const
+#endif
   {
     return {Element(super_t::dscalar.value()), super_t::dscalar.is_valid()};
   }
@@ -497,7 +524,7 @@ struct scalar_representation_pair_accessor : public scalar_value_accessor<Elemen
 
   scalar_representation_pair_accessor(scalar const& scalar_value) : base(scalar_value) {}
 
-  __device__ inline value_type const operator()(size_type) const
+  __host__ __device__ inline value_type const operator()(size_type) const
   {
     return {get_rep(base::dscalar), base::dscalar.is_valid()};
   }
@@ -505,14 +532,14 @@ struct scalar_representation_pair_accessor : public scalar_value_accessor<Elemen
  private:
   template <typename DeviceScalar,
             std::enable_if_t<!has_rep_member<DeviceScalar>::value, void>* = nullptr>
-  __device__ inline rep_type get_rep(DeviceScalar const& dscalar) const
+  __host__ __device__ inline rep_type get_rep(DeviceScalar const& dscalar) const
   {
     return dscalar.value();
   }
 
   template <typename DeviceScalar,
             std::enable_if_t<has_rep_member<DeviceScalar>::value, void>* = nullptr>
-  __device__ inline rep_type get_rep(DeviceScalar const& dscalar) const
+  __host__ __device__ inline rep_type get_rep(DeviceScalar const& dscalar) const
   {
     return dscalar.rep();
   }

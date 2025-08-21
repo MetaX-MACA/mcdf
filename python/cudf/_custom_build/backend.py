@@ -1,3 +1,5 @@
+# 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+
 # Copyright (c) 2022, NVIDIA CORPORATION.
 
 """Custom build backend for cudf to get versioned requirements.
@@ -19,7 +21,7 @@ def replace_requirements(func):
     def wrapper(config_settings=None):
         orig_list = getattr(_orig, func.__name__)(config_settings)
         append_list = [
-            f"rmm{os.getenv('RAPIDS_PY_WHEEL_CUDA_SUFFIX', default='')}"
+            f"rmm{os.getenv('MXMAP_PY_WHEEL_SUFFIX', default='')}"
         ]
         return orig_list + append_list
 

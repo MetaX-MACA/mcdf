@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -127,6 +131,7 @@ struct format_lists_fn {
     auto stack_idx          = size_type{0};
     item_stack[stack_idx++] = stack_item{idx, idx + 1};
 
+    // issue-15499 stack_idx value is not ok
     // process until stack is empty
     while (stack_idx > 0) {
       --stack_idx;  // pop from stack

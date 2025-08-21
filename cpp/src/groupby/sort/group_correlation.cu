@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2021-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -89,7 +93,12 @@ struct covariance_transform {
     return type_dispatcher(values_col.type(), type_casted_accessor<ResultType>{}, i, values_col);
   }
 
+#ifdef MGPU_BUILD
+//  issue-11483 not fixed now. add __host __ temp for build
+  __host__ __device__ ResultType operator()(size_type i)
+#else
   __device__ ResultType operator()(size_type i)
+#endif
   {
     if (d_values_0.is_null(i) or d_values_1.is_null(i)) return 0.0;
 

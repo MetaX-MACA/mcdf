@@ -1,5 +1,9 @@
 /*
- * Copyright (c) 2021-2022, NVIDIA CORPORATION.
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
+ * Copyright (c) 2021-2023, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -115,7 +119,11 @@ struct compute_size_and_repeat_fn {
   char* d_chars{nullptr};
 
   // `idx` will be in the range of [0, repeat_times * strings_count).
+#ifdef issue_12127
+  __host__ __device__ void operator()(size_type const idx) const noexcept
+#else
   __device__ void operator()(size_type const idx) const noexcept
+#endif
   {
     auto const str_idx    = idx / repeat_times;  // value cycles in [0, string_count)
     auto const repeat_idx = idx % repeat_times;  // value cycles in [0, repeat_times)
@@ -133,7 +141,12 @@ struct compute_size_and_repeat_fn {
       if (str_size > 0) {
         auto const input_ptr  = d_str.data();
         auto const output_ptr = d_chars + d_offsets[str_idx] + repeat_idx * str_size;
+#ifdef MGPU_BUILD
+//   reference to __host__ function 'memcpy' in __global__ function. need check whether the func works
+        memcpy(output_ptr, input_ptr, str_size);
+#else
         std::memcpy(output_ptr, input_ptr, str_size);
+#endif
       }
     }
   }
@@ -235,6 +248,8 @@ struct compute_size_and_repeat_separately_fn {
  * This function is similar to `strings::detail::make_strings_children`, except that it accepts an
  * optional input `std::optional<column_view>` that can contain the precomputed sizes of the output
  * strings.
+ *
+ * @deprecated This will be removed with issue 12542
  */
 template <typename Func>
 auto make_strings_children(Func fn,
@@ -262,8 +277,10 @@ auto make_strings_children(Func fn,
     for_each_fn(fn);
 
     // Compute the offsets values.
-    thrust::exclusive_scan(
-      rmm::exec_policy(stream), d_offsets, d_offsets + strings_count + 1, d_offsets);
+    auto const bytes =
+      cudf::detail::sizes_to_offsets(d_offsets, d_offsets + strings_count + 1, d_offsets, stream);
+    CUDF_EXPECTS(bytes <= static_cast<int64_t>(std::numeric_limits<size_type>::max()),
+                 "Size of output exceeds column size limit");
   } else {
     // Compute the offsets values from the provided output string sizes.
     auto const string_sizes = output_strings_sizes.value();

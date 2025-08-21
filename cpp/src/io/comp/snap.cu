@@ -1,4 +1,8 @@
 /*
+ * 2025 - Modified by MetaX Integrated Circuits (Shanghai) Co., Ltd. All Rights Reserved.
+ */
+
+/*
  * Copyright (c) 2018-2022, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -155,7 +159,11 @@ static __device__ uint8_t* StoreCopy(uint8_t* dst,
 static inline __device__ uint32_t HashMatchAny(uint32_t v, uint32_t t)
 {
 #if (__CUDA_ARCH__ >= 700)
+#ifdef MGPU_BUILD
+  return __match_any_sync((unsigned long)(~0), v);
+#else
   return __match_any_sync(~0, v);
+#endif
 #else
   uint32_t err_map = 0;
   for (uint32_t i = 0; i < hash_bits; i++, v >>= 1) {
@@ -290,7 +298,7 @@ __global__ void __launch_bounds__(128)
     s->copy_length    = 0;
     s->copy_distance  = 0;
   }
-  for (uint32_t i = t; i < sizeof(s->hash_map) / sizeof(uint32_t); i += 128) {
+  for (uint32_t i = t; i < sizeof(s->hash_map) / sizeof(uint32_t); i += 256) {
     *reinterpret_cast<volatile uint32_t*>(&s->hash_map[i * 2]) = 0;
   }
   __syncthreads();
@@ -301,7 +309,7 @@ __global__ void __launch_bounds__(128)
     uint32_t copy_len    = s->copy_length;
     uint32_t distance    = s->copy_distance;
     __syncthreads();
-    if (t < 32) {
+    if (t < 64) {
       // WARP0: Encode literals and copies
       uint8_t* dst = s->dst;
       uint8_t* end = s->end;
@@ -317,9 +325,9 @@ __global__ void __launch_bounds__(128)
       if (t == 0) { s->dst = dst; }
     } else {
       pos += literal_len + copy_len;
-      if (t < 32 * 2) {
+      if (t < 64 * 2) {
         // WARP1: Find a match using 12-bit hashes of 4-byte blocks
-        uint32_t t5 = t & 0x1f;
+        uint32_t t5 = t & 0x3f;
         literal_len = FindFourByteMatch(s, src, pos, t5);
         if (t5 == 0) { s->literal_length = literal_len; }
         copy_len = s->copy_length;
@@ -349,7 +357,7 @@ void gpu_snap(device_span<device_span<uint8_t const> const> inputs,
               device_span<compression_result> results,
               rmm::cuda_stream_view stream)
 {
-  dim3 dim_block(128, 1);  // 4 warps per stream, 1 stream per block
+  dim3 dim_block(256, 1);  // 4 warps per stream, 1 stream per block
   dim3 dim_grid(inputs.size(), 1);
   if (inputs.size() > 0) {
     snap_kernel<<<dim_grid, dim_block, 0, stream.value()>>>(inputs, outputs, results);
